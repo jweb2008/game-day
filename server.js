@@ -314,16 +314,27 @@ function setDelay(seconds) {
   broadcast('state', screenState());
 }
 
-// ---- Delay by sport ------------------------------------------------------
-// The main delay (delaySeconds) comes from the stream you picked in Home Assistant. Each sport can
-// add or take off seconds on top of it (config.sportOffsets, e.g. {"hockey": 8}), because the feeds
-// differ: hockey goals come from the NHL's faster feed, football from ESPN. Switching streams still
-// moves every sport, and each sport keeps its own difference.
+// ---- Delay by stream and sport --------------------------------------------
+// The main delay (delaySeconds) comes from the stream you picked in Home Assistant (YouTube TV,
+// Fubo...). Each sport can add or take off seconds on top of it (e.g. {"hockey": 8}), because the
+// feeds differ: hockey goals come from the NHL's faster feed, football from ESPN. Those per-sport
+// seconds are kept per stream (config.streamSportOffsets, e.g. {"Fubo": {"hockey": 8}}), since each
+// service lags differently per sport. Home Assistant says which stream is on with ?stream= on its
+// delay call (or POST /api/stream). A stream with nothing saved yet starts from the default set
+// (config.sportOffsets, also used while no stream is known).
 const SPORTS_WITH_DELAY = ['football', 'hockey', 'basketball', 'baseball', 'soccer'];
-function sportOffsets() {
+function cleanOffsets(obj) {
   const out = {};
-  for (const [k, v] of Object.entries(config.sportOffsets || {})) if (Number.isFinite(v) && v !== 0) out[k] = v;
+  for (const [k, v] of Object.entries(obj || {})) if (Number.isFinite(v) && v !== 0) out[k] = v;
   return out;
+}
+function currentStream() {
+  return typeof config.stream === 'string' && config.stream.trim() ? config.stream.trim() : null;
+}
+function sportOffsets() {
+  const st = currentStream();
+  const per = config.streamSportOffsets || {};
+  return cleanOffsets(st && per[st] ? per[st] : config.sportOffsets);
 }
 function delayFor(sport) {
   return Math.min(175, Math.max(0, config.delaySeconds + (sportOffsets()[sport] || 0)));
@@ -334,12 +345,33 @@ function delaysInUse() {
 function setSportOffset(sport, seconds) {
   const all = sportOffsets();
   if (!seconds) delete all[sport]; else all[sport] = seconds;
-  config.sportOffsets = all;
-  saveLocal({ sportOffsets: all });
+  const st = currentStream();
+  if (st) {
+    config.streamSportOffsets = { ...(config.streamSportOffsets || {}), [st]: all };
+    saveLocal({ streamSportOffsets: config.streamSportOffsets });
+  } else {
+    config.sportOffsets = all;
+    saveLocal({ sportOffsets: all });
+  }
   broadcast('state', screenState());
 }
+// Returns true when the stream changed.
+function setStream(name) {
+  const next = String(name || '').trim().slice(0, 60) || null;
+  if (next === currentStream()) return false;
+  config.stream = next;
+  saveLocal({ stream: next });
+  console.log(`stream: ${next || '(none)'}, by sport ${JSON.stringify(sportOffsets())}`);
+  broadcast('state', screenState());
+  return true;
+}
 function delayInfo() {
-  return { delaySeconds: config.delaySeconds, sportOffsets: sportOffsets(), sportDelays: Object.fromEntries(SPORTS_WITH_DELAY.map((sp) => [sp, delayFor(sp)])) };
+  return {
+    delaySeconds: config.delaySeconds,
+    stream: currentStream(),
+    sportOffsets: sportOffsets(),
+    sportDelays: Object.fromEntries(SPORTS_WITH_DELAY.map((sp) => [sp, delayFor(sp)])),
+  };
 }
 
 // ---- the watch list (games picked on the calendar) ---------------------
@@ -838,6 +870,7 @@ function screenState() {
   const games = shown ? followedGames(shown.games) : {};
   return {
     delaySeconds: config.delaySeconds,
+    stream: currentStream(),
     sportOffsets: sportOffsets(),
     sportDelays: delayInfo().sportDelays,
     timeZone: config.timeZone || null,
@@ -1124,9 +1157,8 @@ const server = http.createServer((req, res) => {
 
   if (url.pathname === '/api/status') {
     return json(res, 200, {
-      delaySeconds: config.delaySeconds,
-      sportOffsets: sportOffsets(),
-      sportDelays: delayInfo().sportDelays,
+      ...delayInfo(),
+      streamSportOffsets: config.streamSportOffsets || {},
       teams: config.teams.map((t) => ({ ...t, following: following(t.abbr) })),
       featured: featured(),
       liveAt: live.at,
@@ -1141,7 +1173,15 @@ const server = http.createServer((req, res) => {
     });
   }
 
+  // Which stream is on (Home Assistant's Stream select). Each stream keeps its own seconds by sport.
+  if (url.pathname === '/api/stream' && req.method === 'POST') {
+    setStream(url.searchParams.get('name'));
+    return json(res, 200, delayInfo());
+  }
+
   if (url.pathname === '/api/delay' && req.method === 'POST') {
+    // ?stream=Fubo (from Home Assistant) switches the by-sport seconds to that stream's first.
+    if (url.searchParams.has('stream')) setStream(url.searchParams.get('stream'));
     const sport = url.searchParams.get('sport');
     const seconds = Number(url.searchParams.get(sport ? 'offset' : 'seconds') || 0);
     if (sport) {
@@ -1166,14 +1206,14 @@ const server = http.createServer((req, res) => {
     // difference from it is set so its delay lands on this score.
     if (url.searchParams.get('sport') === '1') {
       setSportOffset(sport, seconds - config.delaySeconds);
-      console.log(`sync: ${hit.team} ${hit.score} seen ${seconds}s ago, ${sport} is now ${seconds - config.delaySeconds}s off the main delay`);
+      console.log(`sync: ${hit.team} ${hit.score} seen ${seconds}s ago, ${sport} is now ${seconds - config.delaySeconds}s off the ${currentStream() || 'main'} delay`);
       return json(res, 200, { ...delayInfo(), sport, sportDelay: delayFor(sport), team: hit.team, score: hit.score });
     }
     setDelay(seconds);
     // Home Assistant's Goal delay slider follows, which also saves it for the stream you picked.
     sendToHA({ type: 'delay', seconds, team: hit.team, league: hit.league });
     console.log(`sync: ${hit.team} ${hit.score} seen ${seconds}s ago, delay is now ${seconds}s`);
-    return json(res, 200, { delaySeconds: seconds, team: hit.team, score: hit.score });
+    return json(res, 200, { delaySeconds: seconds, stream: currentStream(), team: hit.team, score: hit.score });
   }
   if (url.pathname === '/api/sync') return json(res, 200, { scores: scoreLog.filter((x) => Date.now() - x.at <= 175 * 1000).map((x) => ({ ...x, ago: Math.round((Date.now() - x.at) / 1000) })) });
 
@@ -1363,6 +1403,6 @@ try { migrateMedia(); } catch (err) { console.error('media migration:', err.mess
 try { ensureFavorites(); } catch (err) { console.error('favorite slots:', err.message); }
 
 server.listen(port, () => {
-  console.log(`Game Day running on port ${port}, delay ${config.delaySeconds}s${Object.keys(sportOffsets()).length ? ` (by sport: ${JSON.stringify(sportOffsets())})` : ''}, following ${config.teams.map((t) => t.name).join(', ')}`);
+  console.log(`Game Day running on port ${port}, delay ${config.delaySeconds}s${currentStream() ? ` on ${currentStream()}` : ''}${Object.keys(sportOffsets()).length ? ` (by sport: ${JSON.stringify(sportOffsets())})` : ''}, following ${config.teams.map((t) => t.name).join(', ')}`);
   pollLoop();
 });

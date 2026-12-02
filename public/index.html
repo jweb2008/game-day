@@ -39,7 +39,7 @@
   <div class="controls">
     <button id="sync" style="font-weight:700">Sync to score</button>
     <button id="syncsport">Sync this sport only</button>
-    <span class="meta" id="syncmsg">Tap the moment a score happens on your TV. The delay is set from when the app saw that score. "This sport only" leaves the stream delay alone and sets just that sport's difference.</span>
+    <span class="meta" id="syncmsg">Tap the moment a score happens on your TV. The delay is set from when the app saw that score. "This sport only" leaves the stream delay alone and sets just that sport's difference, for the stream that's on.</span>
   </div>
   <div class="controls" id="bysport"></div>
   <div class="row" id="games"></div>
@@ -102,18 +102,18 @@
     const r = await fetch('/api/sync' + (sportOnly ? '?sport=1' : ''), { method: 'POST' });
     const j = await r.json().catch(() => ({}));
     $('syncmsg').textContent = !r.ok ? (j.error || 'Sync failed.')
-      : j.sport ? `Synced to ${j.team} ${j.score}: ${j.sport} is now ${j.sportDelay}s (stream delay ${j.delaySeconds}s, unchanged).`
-      : `Synced to ${j.team} ${j.score}: delay is now ${j.delaySeconds}s.`;
+      : j.sport ? `Synced to ${j.team} ${j.score}: ${j.sport} on ${j.stream || 'this stream'} is now ${j.sportDelay}s (stream delay ${j.delaySeconds}s, unchanged).`
+      : `Synced to ${j.team} ${j.score}: ${j.stream ? j.stream + ' ' : ''}delay is now ${j.delaySeconds}s.`;
   }
   $('sync').onclick = () => sync(false);
   $('syncsport').onclick = () => sync(true);
 
-  // Delay by sport: seconds on top of the stream delay (negative = sooner). Shown as the total too.
+  // Delay by sport: seconds on top of the stream delay (negative = sooner), kept per stream. Shown as the total too.
   let editing = false;
   function renderBySport(s) {
     if (editing || !s.sportDelays) return;
     const off = s.sportOffsets || {};
-    $('bysport').innerHTML = '<span class="meta">By sport, seconds added to the stream delay:</span> ' + Object.keys(s.sportDelays).map((sp) =>
+    $('bysport').innerHTML = `<span class="meta">${s.stream ? `<b>${esc(s.stream)}</b> (${s.delaySeconds}s), by sport, seconds added` : 'By sport, seconds added to the stream delay'}:</span> ` + Object.keys(s.sportDelays).map((sp) =>
       `<label class="meta">${sp} <input type="number" step="1" min="-120" max="120" value="${off[sp] || 0}" data-sport="${sp}" style="width:56px"> = ${s.sportDelays[sp]}s</label>`).join(' ');
     for (const el of $('bysport').querySelectorAll('input')) {
       el.onfocus = () => { editing = true; };
