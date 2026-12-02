@@ -36,7 +36,8 @@ bash /opt/game-day/update.sh
 | Team screens, in game | Left (away) top bar: period and clock; right (home): down and distance in football. Panel alternates team stats with the drive chart (football) or that team's player box score (hockey) |
 | `/stream` | Live stream for screens (`state` and `game` events) |
 | `/api/status` | Feed, delay and recent events as JSON |
-| `POST /api/delay?seconds=12` | Change the delay (saved in `config.local.json`); Home Assistant's delay slider calls this |
+| `POST /api/delay?seconds=12&stream=Fubo` | Change the delay (saved in `config.local.json`); Home Assistant's delay slider calls this, with the stream that's on so the per-sport seconds follow it |
+| `POST /api/stream?name=Fubo` | Which stream is on, without changing the delay |
 | `GET /api/busy` | `{busy}`: a followed or picked game is on or starts within 90 minutes (the nightly update waits) |
 | `POST /api/sync` | Tap the moment a score happens on your TV: sets the delay to how long ago the app saw that score (newest score in the game on the screens; `?game=<id>` picks one) and sends `{type: 'delay', seconds}` to Home Assistant so the Goal delay slider follows. `GET` lists the scores it could sync to |
 | `POST /api/follow?team=NE&on=0` | Follow switch: an unfollowed team is left off the screens and sends no events (Home Assistant sets this) |
@@ -120,18 +121,35 @@ already got the score. Test buttons use your team's most recent real scorer when
 Football and hockey team TVs list the scoring plays so far under the team stats (newest first, never
 ahead of the delayed score). Football TVs also show timeouts left under the score.
 
-## Delay by sport
+## Delay by stream and sport
 
 The main delay comes from the stream picked in Home Assistant (its Goal delay slider and stream
 presets). Each sport can add or take off seconds on top of it, because the feeds behind each sport
-differ: hockey goals come from the NHL's faster feed, football from ESPN. Switching streams still
-moves every sport, and each keeps its own difference.
+differ: hockey goals come from the NHL's faster feed, football from ESPN. Those per-sport seconds are
+kept **per stream**, since YouTube TV and Fubo lag differently: Fubo + hockey and YouTube TV + hockey
+each have their own number. Switching streams brings that stream's set back.
 
-- Status page: "By sport, seconds added to the stream delay" boxes (negative is sooner), with each
-  sport's total next to it. Or `POST /api/delay?sport=hockey&offset=8` (0 clears it).
+- Home Assistant tells Game Day which stream is on by adding `stream=` to the delay call it already
+  makes when the Goal delay slider moves (see below), or with `POST /api/stream?name=Fubo`.
+- Status page: shows the stream that's on and its "seconds added" boxes per sport (negative is
+  sooner), with each sport's total next to it. Or `POST /api/delay?sport=hockey&offset=8` (0 clears
+  it), which saves to the stream that's on.
 - "Sync this sport only" (`POST /api/sync?sport=1`): tap the moment a score shows on your TV. That
-  sport's difference is set so it lands on that score; the main delay and HA's slider stay put.
-- Saved in `config.local.json` as `"sportOffsets": {"hockey": 8}`.
+  sport's difference is set for the stream that's on, so it lands on that score; the main delay and
+  HA's slider stay put.
+- A stream with nothing saved yet starts from the default set (`"sportOffsets"`, also used while no
+  stream is known). Saved in `config.local.json` as `"stream": "Fubo"` and
+  `"streamSportOffsets": {"Fubo": {"hockey": 8}, "YouTube TV": {"hockey": 3}}`.
+
+Home Assistant: in the `rest_command` that posts the slider to `/api/delay`, add the stream to the URL,
+using your Stream select's entity id, for example:
+
+```yaml
+rest_command:
+  game_day_delay:
+    url: "http://<game-day>/api/delay?seconds={{ seconds }}&stream={{ states('input_select.stream') | urlencode }}"
+    method: post
+```
 
 ## Hockey goals: the NHL's own feed
 
