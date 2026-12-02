@@ -556,6 +556,7 @@
   body.wide .tko.anthem .content { display: flex; }
   body.wide .flag { width: 120vmin; height: calc(120vmin * 10 / 19); }
   body.wide .flag i { background-size: 120vmin 100%; }
+  body.wide .flag-wrap .flag { width: 120vmin; }
 
   /* ---- Takeovers: the whole screen for a score, a win or the anthem ---- */
   .tko {
@@ -617,12 +618,25 @@
   /* Anthem: a waving flag on a dark screen. */
   .tko.anthem { background: #04060b; color: #e9ecf2; animation: fade-in 2s ease both; }
   @keyframes fade-in { from { opacity: 0; } }
-  .flag { display: flex; width: 88vmin; height: calc(88vmin * 10 / 19); filter: drop-shadow(0 2vmin 3vmin rgba(0,0,0,.6)); }
-  .flag i { flex: 1; background-size: 88vmin 100%; animation: wave 2.6s ease-in-out infinite alternate; }
+  /* The flag waves with transforms only (no filters): filters repaint every frame, and with 32 strips
+     under a drop shadow that froze the side TVs, which also turn the whole page. */
+  .flag-wrap { position: relative; box-shadow: 0 2vmin 5vmin rgba(0,0,0,.6); }
+  .flag { position: relative; display: flex; width: 88vmin; height: calc(88vmin * 10 / 19); overflow: hidden; }
+  .flag i { flex: 1; background-size: 88vmin 100%; will-change: transform; animation: wave 2.6s ease-in-out infinite alternate; }
   @keyframes wave {
-    from { transform: translateY(-1.4vmin); filter: brightness(1.08); }
-    to   { transform: translateY(1.4vmin);  filter: brightness(.82); }
+    from { transform: translateY(-1.4vmin); }
+    to   { transform: translateY(1.4vmin); }
   }
+  /* Light and shade rolling across the cloth: one layer sliding sideways, not a filter per strip. */
+  .flag .shade {
+    position: absolute; top: 0; bottom: 0; left: 0; width: 200%; pointer-events: none; will-change: transform;
+    background: repeating-linear-gradient(90deg, rgba(255,255,255,.10) 0 12.5%, rgba(0,0,0,.16) 25% 37.5%, rgba(255,255,255,.10) 50%);
+    animation: shade 5.2s linear infinite;
+  }
+  @keyframes shade { to { transform: translateX(-50%); } }
+  /* Turned screens (the side TVs) keep the flag still: the whole page is already rotated there. */
+  body.turn-right .flag i, body.turn-left .flag i { animation: none; }
+  .flag i + i { margin-left: -1px; } /* no hairline seams between strips */
   .tko.anthem .small { margin-top: 9vmin; font-size: 6.4vmin; opacity: .7; }
   .tko.anthem .full { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; margin: 0; object-fit: contain; background: #04060b; animation: none; }
 
@@ -1764,12 +1778,15 @@
     }
     svg += '</svg>';
     const url = `url('data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, '%27')}')`;
-    const strips = 32;
-    let html = '<div class="flag">';
+    // One copy of the picture shared by every strip, through a CSS variable, not 32 copies of it.
+    // Turned screens (the side TVs) get one still piece of cloth with only the light moving over it.
+    const still = document.body.classList.contains('turn-right') || document.body.classList.contains('turn-left');
+    const strips = still ? 1 : 16, w = document.body.classList.contains('wide') ? 120 : 88;
+    let html = `<div class="flag-wrap"><div class="flag" style="--flag:${url}">`;
     for (let i = 0; i < strips; i++) {
-      html += `<i style="background-image:${url};background-position:${(-i * 88) / strips}vmin 0;animation-delay:${(-i * 0.09).toFixed(2)}s"></i>`;
+      html += `<i style="background-image:var(--flag);background-position:${(-i * w) / strips}vmin 0;animation-delay:${(-i * 0.18).toFixed(2)}s"></i>`;
     }
-    return html + '</div>';
+    return html + '<div class="shade"></div></div></div>';
   }
 
   function confettiHTML(colors) {
@@ -1968,6 +1985,8 @@
     if (moment === 'anthem') {
       // Your own flag (video or picture) if you uploaded one, otherwise the built-in waving flag.
       found.quiet = true;
+      // A full-screen video inside a turned page is too much for the side TVs: they show the picture or the flag.
+      if (sideView || document.body.classList.contains('turn-right') || document.body.classList.contains('turn-left')) found.video = null;
       html = found.video ? `<video class="full" src="${mediaUrl(found.video)}" playsinline loop preload="auto"></video>`
         : found.image ? `<img class="full" src="${mediaUrl(found.image)}" alt="">`
         : `<div class="content">${flagHTML()}<div class="small">National Anthem</div></div>`;
