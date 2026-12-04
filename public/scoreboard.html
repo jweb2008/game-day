@@ -634,8 +634,6 @@
     animation: shade 5.2s linear infinite;
   }
   @keyframes shade { to { transform: translateX(-50%); } }
-  /* Turned screens (the side TVs) keep the flag still: the whole page is already rotated there. */
-  body.turn-right .flag i, body.turn-left .flag i { animation: none; }
   .flag i + i { margin-left: -1px; } /* no hairline seams between strips */
   .tko.anthem .small { margin-top: 9vmin; font-size: 6.4vmin; opacity: .7; }
   .tko.anthem .full { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; margin: 0; object-fit: contain; background: #04060b; animation: none; }
@@ -1779,9 +1777,7 @@
     svg += '</svg>';
     const url = `url('data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, '%27')}')`;
     // One copy of the picture shared by every strip, through a CSS variable, not 32 copies of it.
-    // Turned screens (the side TVs) get one still piece of cloth with only the light moving over it.
-    const still = document.body.classList.contains('turn-right') || document.body.classList.contains('turn-left');
-    const strips = still ? 1 : 16, w = document.body.classList.contains('wide') ? 120 : 88;
+    const strips = 16, w = document.body.classList.contains('wide') ? 120 : 88;
     let html = `<div class="flag-wrap"><div class="flag" style="--flag:${url}">`;
     for (let i = 0; i < strips; i++) {
       html += `<i style="background-image:var(--flag);background-position:${(-i * w) / strips}vmin 0;animation-delay:${(-i * 0.18).toFixed(2)}s"></i>`;
