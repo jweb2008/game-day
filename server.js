@@ -44,6 +44,12 @@ function saveLocal(patch) {
 }
 
 const config = loadConfig();
+require('./lib/pwhl').configure(config.pwhl);
+// A team's key: what its game, slot, follow switch and events go by. It's the abbreviation unless two
+// of your teams share one (the Bruins and the Boston Fleet are both BOS), then the team sets "key".
+const keyOf = (t) => t.key || t.abbr;
+const teamByKey = (k) => config.teams.find((t) => keyOf(t) === k) || null;
+const abbrOfKey = (k) => (teamByKey(k) || {}).abbr || k;
 const port = Number(process.env.PORT || config.port || 80);
 
 // ---- feed -------------------------------------------------------------
@@ -56,13 +62,14 @@ function leagues() {
   const map = new Map();
   for (const t of config.teams) {
     const key = `${t.sport}/${t.league}`;
-    if (!map.has(key)) map.set(key, { sport: t.sport, league: t.league, abbrs: [] });
+    if (!map.has(key)) map.set(key, { sport: t.sport, league: t.league, abbrs: [], teams: [] });
     map.get(key).abbrs.push(t.abbr);
+    map.get(key).teams.push({ abbr: t.abbr, key: keyOf(t) });
   }
   return [...map.values()];
 }
 
-const scheduleCache = new Map(); // abbr -> { t, game }
+const scheduleCache = new Map(); // league:abbr -> { t, game }
 
 // League team lists (colors, logos), refreshed once a day, to fill gaps in schedule data.
 const teamDirs = new Map(); // league -> { t, map }
@@ -121,12 +128,13 @@ async function upcomingFor(lg, abbr, after, count, standingRows) {
 }
 
 async function nextFromSchedule(lg, abbr) {
-  const cached = scheduleCache.get(abbr);
+  const cacheKey = `${lg.league}:${abbr}`;
+  const cached = scheduleCache.get(cacheKey);
   if (cached && Date.now() - cached.t < 15 * 60 * 1000) return cached.game;
   try {
     const game = pickFromSchedule(await fetchTeamSchedule(lg.sport, lg.league, abbr), lg.league);
     if (game) { const dir = await teamDirectory(lg); fillTeam(game.home, dir); fillTeam(game.away, dir); }
-    scheduleCache.set(abbr, { t: Date.now(), game });
+    scheduleCache.set(cacheKey, { t: Date.now(), game });
     return game;
   } catch (err) {
     console.error('schedule error:', err.message);
@@ -194,20 +202,21 @@ async function pollOnce() {
     const { sb, err } = boards[i];
     try {
       if (err) throw err;
-      Object.assign(games, pickFollowed(sb, lg.league, lg.abbrs));
+      const picked = pickFollowed(sb, lg.league, lg.abbrs);
+      for (const t of lg.teams) if (picked[t.abbr]) games[t.key] = picked[t.abbr];
       ticker.push(...tickerItems(sb, lg.league));
       // Teams with no game today: show their next game from the season schedule.
-      for (const abbr of lg.abbrs) {
-        if (games[abbr]) continue;
-        const next = await nextFromSchedule(lg, abbr);
-        if (next) games[abbr] = next;
+      for (const t of lg.teams) {
+        if (games[t.key]) continue;
+        const next = await nextFromSchedule(lg, t.abbr);
+        if (next) games[t.key] = next;
       }
       lastFeedError = null;
     } catch (err) {
       lastFeedError = `${new Date().toISOString()} ${err.message}`;
       console.error('feed error:', err.message);
       // Keep showing the last good data for this league rather than blanking the screen.
-      for (const abbr of lg.abbrs) if (live.games[abbr]) games[abbr] = live.games[abbr];
+      for (const t of lg.teams) if (live.games[t.key]) games[t.key] = live.games[t.key];
       ticker.push(...(live.ticker || []).filter((t) => t.league === lg.league));
     }
   }
@@ -565,6 +574,9 @@ async function addStats(games) {
     if (game.kind === 'field' || game.kind === 'match') continue; // no box score to show
     const soon = game.state !== 'pre' || (game.start && Date.parse(game.start) - Date.now() < 36 * 3600 * 1000);
     if (!soon) continue;
+    // Leagues without an ESPN game summary (the PWHL): no box score, just what's next.
+    const noSummary = (leagueInfo(game.league) || {}).summary === false;
+    if (noSummary) { await addUpcoming(game, null); continue; }
     if (!seen.has(game.id)) {
       seen.add(game.id);
       const cached = summaryCache.get(game.id);
@@ -591,14 +603,7 @@ async function addStats(games) {
     if (game.state !== 'pre' && extra.box && Object.keys(extra.box).length) game.box = extra.box;
     if (game.state !== 'pre' && extra.scoring && extra.scoring.length) game.scoring = extra.scoring;
     // Upcoming games: the next five for each team before this game, the very next one after it.
-    if (game.state === 'pre' || game.state === 'post') {
-      const rows = game.state === 'post' ? await standingsFor(game.league) : game.standings;
-      const lg = { sport: sportOf(game.league), league: game.league };
-      game.upcoming = {};
-      for (const t of [game.away, game.home]) {
-        if (t && t.abbr) game.upcoming[t.abbr] = await upcomingFor(lg, t.abbr, game, game.state === 'pre' ? 5 : 1, rows);
-      }
-    }
+    if (game.state === 'pre' || game.state === 'post') await addUpcoming(game, game.state === 'post' ? await standingsFor(game.league) : game.standings);
     if (game.state === 'post' && extra.stars && extra.stars.length) game.stars = extra.stars;
     if (game.state === 'in' && extra.drives) game.drives = extra.drives;
     if (game.state === 'post' && extra.drives) game.drives = { lastScore: extra.drives.lastScore };
@@ -606,6 +611,15 @@ async function addStats(games) {
   // Forget games that have dropped off the board.
   const current = new Set(Object.values(games).map((g) => g.id));
   for (const id of summaryCache.keys()) if (!current.has(id)) summaryCache.delete(id);
+}
+
+async function addUpcoming(game, rows) {
+  if (game.state !== 'pre' && game.state !== 'post') return;
+  const lg = { sport: sportOf(game.league), league: game.league };
+  game.upcoming = {};
+  for (const t of [game.away, game.home]) {
+    if (t && t.abbr) game.upcoming[t.abbr] = await upcomingFor(lg, t.abbr, game, game.state === 'pre' ? 5 : 1, rows);
+  }
 }
 
 function busy() {
@@ -852,10 +866,11 @@ function ensureFavorites() {
   const removed = new Set(config.slotsRemoved || []);
   let changed = false;
   for (const t of config.teams) {
-    if (!following(t.abbr) || removed.has(t.abbr) || list.includes(t.abbr)) continue;
+    const k = keyOf(t);
+    if (!following(k) || removed.has(k) || list.includes(k)) continue;
     const free = list.indexOf(null);
     if (free < 0) break;
-    list[free] = t.abbr; changed = true;
+    list[free] = k; changed = true;
   }
   if (changed) saveSlots(list);
 }
@@ -879,6 +894,7 @@ function screenState() {
     games,
     featured: featured(),
     favorites: config.teams.map((t) => ({ league: t.league, abbr: t.abbr })), // projector: a game without one of these is a two-logo battle
+    teamKeys: Object.fromEntries(config.teams.filter((t) => keyOf(t) !== t.abbr).map((t) => [keyOf(t), t.abbr])), // FLEET -> BOS
     slot: slotPick(games),
     ticker: shown ? shown.ticker || [] : [],
   };
@@ -891,7 +907,7 @@ let shownSig = null;
 
 // Who the room cheers for in a game: your team, or the side(s) you picked on the calendar.
 function cheerTeams(key, game) {
-  if (!key.startsWith('G')) return [key];
+  if (!key.startsWith('G')) return [abbrOfKey(key)];
   const c = (game.watch || {}).cheer;
   return [(c === 'away' || c === 'both') && game.away?.abbr, (c === 'home' || c === 'both') && game.home?.abbr].filter(Boolean);
 }
@@ -1080,19 +1096,20 @@ const POINTS = { touchdown: 6, fieldgoal: 3, safety: 2, twopoint: 2, goal: 1 };
 
 function takeover(type, team) {
   const at = new Date().toISOString();
-  const follow = (team || config.teams[0].abbr).toUpperCase();
+  const follow = (team || keyOf(config.teams[0])).toUpperCase();
+  const abbr = abbrOfKey(follow); // the Fleet's key is FLEET, its side of the game is BOS
   const game = shown && shown.games[follow];
-  const us = game && [game.home, game.away].find((t) => t && t.abbr === follow);
-  const base = { follow, game: game ? game.id : null, league: game ? game.league : null, at, test: true, cheerTeams: [follow], cheer: true, ...teamColors(us) };
+  const us = game && [game.home, game.away].find((t) => t && t.abbr === abbr);
+  const base = { follow, game: game ? game.id : null, league: game ? game.league : null, at, test: true, cheerTeams: [abbr], cheer: true, ...teamColors(us) };
   if (POINTS[type]) {
     // Test buttons show your team's most recent real scorer when there is one (today's game, or the last).
-    const last = game && (game.scoring || []).filter((p) => p.team === follow && p.scorer).slice(-1)[0];
-    return { ...base, type: 'score', kind: type, team: follow, points: POINTS[type], play: last ? { scorer: last.scorer, how: last.how, type: last.type } : null };
+    const last = game && (game.scoring || []).filter((p) => p.team === abbr && p.scorer).slice(-1)[0];
+    return { ...base, type: 'score', kind: type, team: abbr, points: POINTS[type], play: last ? { scorer: last.scorer, how: last.how, type: last.type } : null };
   }
-  if (type === 'win') return { ...base, type: 'final', winner: follow };
+  if (type === 'win') return { ...base, type: 'final', winner: abbr };
   if (type === 'third' || type === 'defense') {
-    const other = game && [game.home, game.away].find((t) => t && t.abbr !== follow);
-    return { ...base, type: 'third', offense: type === 'third' ? follow : (other ? other.abbr : 'OPP'), text: '3rd & 4' };
+    const other = game && [game.home, game.away].find((t) => t && t.abbr !== abbr);
+    return { ...base, type: 'third', offense: type === 'third' ? abbr : (other ? other.abbr : 'OPP'), text: '3rd & 4' };
   }
   if (type === 'anthem') return { type: 'anthem', at };
   if (type === 'clear') return { type: 'clear', at };
@@ -1159,7 +1176,7 @@ const server = http.createServer((req, res) => {
     return json(res, 200, {
       ...delayInfo(),
       streamSportOffsets: config.streamSportOffsets || {},
-      teams: config.teams.map((t) => ({ ...t, following: following(t.abbr) })),
+      teams: config.teams.map((t) => ({ ...t, key: keyOf(t), following: following(keyOf(t)) })),
       featured: featured(),
       liveAt: live.at,
       shownAt: shown ? shown.at : null,
@@ -1277,7 +1294,7 @@ const server = http.createServer((req, res) => {
     const describe = (key) => {
       if (!key) return null;
       const g = games[key];
-      const team = config.teams.find((t) => t.abbr === key);
+      const team = teamByKey(key);
       const w = key.startsWith('G') ? watch.find((x) => `G${x.id}` === key) : null;
       const label = team ? `${team.name} (your team)` : w ? `${(leagueInfo(w.league) || {}).name || w.league} · calendar pick` : key;
       if (g) {
@@ -1289,7 +1306,7 @@ const server = http.createServer((req, res) => {
       return { key, label, state: 'none', detail: team ? 'No game found' : 'Ended', following: following(key) };
     };
     const list = slots();
-    const candidates = [...config.teams.map((t) => t.abbr), ...watch.map((w) => `G${w.id}`)].filter((k) => !list.includes(k)).map(describe);
+    const candidates = [...config.teams.map(keyOf), ...watch.map((w) => `G${w.id}`)].filter((k) => !list.includes(k)).map(describe);
     return json(res, 200, {
       slots: list.map(describe), candidates, cycleMinutes: Math.max(1, Number(config.slotCycleMinutes) || 5),
       showing: (slotPick(shown ? followedGames(shown.games) : {}) || {}).key || null, featured: featured(),
@@ -1314,14 +1331,14 @@ const server = http.createServer((req, res) => {
       broadcast('state', screenState());
     }
     if (url.searchParams.has('set')) {
-      const valid = new Set([...config.teams.map((t) => t.abbr), ...watchList().map((w) => `G${w.id}`)]);
+      const valid = new Set([...config.teams.map(keyOf), ...watchList().map((w) => `G${w.id}`)]);
       const list = String(url.searchParams.get('set')).split(',').map((k) => (valid.has(k) ? k : null));
       const before = slots();
       const after = list.map((k, i) => (k && list.indexOf(k) === i ? k : null)).concat(Array(SLOT_COUNT).fill(null)).slice(0, SLOT_COUNT);
       const removed = new Set(config.slotsRemoved || []);
-      for (const t of config.teams) {
-        if (before.includes(t.abbr) && !after.includes(t.abbr)) removed.add(t.abbr);
-        if (after.includes(t.abbr)) removed.delete(t.abbr);
+      for (const t of config.teams.map(keyOf)) {
+        if (before.includes(t) && !after.includes(t)) removed.add(t);
+        if (after.includes(t)) removed.delete(t);
       }
       config.slotsRemoved = [...removed];
       saveLocal({ slotsRemoved: config.slotsRemoved });
@@ -1332,7 +1349,7 @@ const server = http.createServer((req, res) => {
 
   if (url.pathname === '/api/follow' && req.method === 'POST') {
     const team = String(url.searchParams.get('team') || '').toUpperCase();
-    if (!config.teams.some((t) => t.abbr === team)) return json(res, 400, { error: `team must be one of ${config.teams.map((t) => t.abbr).join(', ')}` });
+    if (!teamByKey(team)) return json(res, 400, { error: `team must be one of ${config.teams.map(keyOf).join(', ')}` });
     const on = !/^(0|off|false)$/i.test(url.searchParams.get('on') || '1');
     config.follow = { ...(config.follow || {}), [team]: on };
     saveLocal({ follow: config.follow });
@@ -1343,7 +1360,7 @@ const server = http.createServer((req, res) => {
 
   if (url.pathname === '/api/featured' && req.method === 'POST') {
     const team = String(url.searchParams.get('team') || 'auto').toUpperCase();
-    if (team !== 'AUTO' && !config.teams.some((t) => t.abbr === team)) return json(res, 400, { error: 'team must be auto or a followed team' });
+    if (team !== 'AUTO' && !teamByKey(team)) return json(res, 400, { error: 'team must be auto or a followed team' });
     config.featured = team === 'AUTO' ? null : team;
     saveLocal({ featured: config.featured });
     broadcast('state', screenState());
