@@ -169,3 +169,12 @@ A hockey goal takeover starts as a sheet of ice over the screen. It cracks from 
 shatters, and the pieces fly off to show the GOAL screen. There is a short ice-breaking sound unless
 the screen has `?sound=0`. Your own goal song still plays over it. `?ice=0` turns the ice off on a
 screen. The projector's logo page skips it.
+
+## Message board (split-flap style)
+
+A 6 x 22 flip-tile board for any landscape screen, such as a plain TV with a Fire Stick running Fully Kiosk.
+
+- **TV:** set Fully's Start URL to `http://GAME-DAY-IP/board.html`. Add `?sound=1` for soft flap clicks, `?idle=clock` to hide the next game, or `?turn=right` for a screen hung sideways.
+- **Phone:** `http://GAME-DAY-IP/board-edit.html` to type a message, pick colors, and see a preview before you send.
+- **Home Assistant:** `POST /api/board?text=Dinner%20is%20ready&minutes=30`. `|` starts a new line, `{red}` `{green}` and the other colors are color tiles, `minutes` is optional. `DELETE /api/board` goes back to the clock.
+- With no message the board shows the day, the time and your next game. The message survives restarts (`board.json`).

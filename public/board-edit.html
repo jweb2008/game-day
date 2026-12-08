@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Message board</title>
+<style>
+  :root { --bg: #111318; --card: #1b1e25; --line: #2b303b; --text: #e8edf5; --muted: #8b97ab; --accent: #03a9f4; --live: #ff6b6b; --good: #3fbf7f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.35 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; padding: 12px; max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  .note { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+  .note a { color: #8cc8ff; }
+  textarea { width: 100%; min-height: 110px; font: 600 18px/1.3 ui-monospace, Menlo, Consolas, monospace; text-transform: uppercase; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; resize: vertical; }
+  select, button { font: inherit; color: var(--text); background: #252a33; border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; cursor: pointer; }
+  button.send { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .chip { width: 30px; height: 30px; padding: 0; border-radius: 6px; border: 2px solid #000; }
+  /* Mini board preview: what the TV will flip to. */
+  .mini { display: grid; grid-template-columns: repeat(22, 1fr); gap: 2px; background: #151516; padding: 8px; border-radius: 8px; margin: 10px 0; }
+  .mini i { aspect-ratio: 1 / 1.32; background: #1d1d1f; border-radius: 2px; display: grid; place-items: center; font: 700 clamp(7px, 2.6vw, 17px)/1 Helvetica, Arial, sans-serif; font-style: normal; color: #f2f0ea; }
+  .warn { color: var(--live); font-size: 13px; min-height: 18px; }
+  .ok { color: var(--good); font-size: 13px; }
+  .list { display: flex; flex-direction: column; gap: 6px; }
+  .list button { text-align: left; background: var(--card); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  h2 { font-size: 14px; color: var(--muted); margin: 16px 0 6px; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Message board</h1>
+<p class="note">Type a message and press Send; the board flips to it. A new line (or <b>|</b>) starts a new line. Tap a color to add a color tile. <span id="now"></span></p>
+
+<textarea id="text" placeholder="Welcome to the lounge" autocapitalize="characters" spellcheck="false"></textarea>
+<div class="row" id="chips"></div>
+<div class="mini" id="mini"></div>
+<div class="warn" id="warn"></div>
+
+<div class="row">
+  <label>Keep up
+    <select id="minutes">
+      <option value="0">until I change it</option>
+      <option value="15">15 minutes</option>
+      <option value="60">1 hour</option>
+      <option value="240">4 hours</option>
+      <option value="1440">1 day</option>
+    </select>
+  </label>
+  <label>Align
+    <select id="align"><option value="center">center</option><option value="left">left</option></select>
+  </label>
+</div>
+<div class="row">
+  <button class="send" id="send">Send to board</button>
+  <button id="clear">Back to clock</button>
+  <span id="status"></span>
+</div>
+
+<h2>Quick messages</h2>
+<div class="list" id="quick"></div>
+<h2>Recent</h2>
+<div class="list" id="recent"></div>
+
+<p class="note" style="margin-top:18px">For Home Assistant: <code>POST /api/board?text=Dinner%20is%20ready&amp;minutes=30</code>. The TV page is <a href="board.html">board.html</a>.</p>
+
+<script src="board-layout.js"></script>
+<script>
+(() => {
+  const { COLS, COLORS, layout } = window.BoardLayout;
+  const SWATCH = { red: '#d9362c', orange: '#f07c23', yellow: '#f6c533', green: '#1e9d58', blue: '#1e73c8', violet: '#7b4bb8', white: '#ecebe6', black: '#0e0e0f' };
+  const QUICK = [
+    '{red}{orange}{yellow}{green}{blue}{violet}|Welcome to the|lounge|{violet}{blue}{green}{yellow}{orange}{red}',
+    "Game day|Kickoff soon|Grab a seat",
+    "Dinner is ready",
+    "{green}{green}{green} Let's go {green}{green}{green}",
+    'Happy birthday!',
+    'Merry Christmas|{red}{green}{red}{green}{red}{green}{red}',
+  ];
+  const $ = (id) => document.getElementById(id);
+  const text = $('text');
+
+  const mini = $('mini');
+  const cellsEls = [];
+  for (let i = 0; i < 6 * COLS; i++) { const c = document.createElement('i'); mini.appendChild(c); cellsEls.push(c); }
+
+  function preview() {
+    const { rows, overflow } = layout(text.value, $('align').value);
+    rows.flat().forEach((c, i) => {
+      const el = cellsEls[i];
+      if (COLORS.includes(c)) { el.textContent = ''; el.style.background = SWATCH[c]; }
+      else { el.textContent = c; el.style.background = ''; }
+    });
+    $('warn').textContent = overflow ? 'Too long: the board fits 6 lines of 22. The end is cut off.' : '';
+  }
+
+  for (const c of COLORS) {
+    const b = document.createElement('button');
+    b.className = 'chip'; b.style.background = SWATCH[c]; b.title = c;
+    b.onclick = () => {
+      const at = text.selectionStart ?? text.value.length;
+      text.value = text.value.slice(0, at) + `{${c}}` + text.value.slice(text.selectionEnd ?? at);
+      text.focus(); text.selectionStart = text.selectionEnd = at + c.length + 2; preview();
+    };
+    $('chips').appendChild(b);
+  }
+
+  function list(el, items) {
+    el.innerHTML = '';
+    for (const t of items) {
+      const b = document.createElement('button');
+      b.textContent = t.replace(/\n|\|/g, ' / ').replace(/\{(red|orange|yellow|green|blue|violet|white|black)\}/gi, '■');
+      b.onclick = () => { text.value = t.replace(/\|/g, '\n'); preview(); scrollTo({ top: 0, behavior: 'smooth' }); };
+      el.appendChild(b);
+    }
+    if (!items.length) el.innerHTML = '<span class="note">Nothing yet.</span>';
+  }
+
+  async function post(method, query) {
+    $('status').textContent = 'Sending…';
+    try {
+      const res = await fetch('/api/board' + (query || ''), { method });
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.error || res.status);
+      $('status').innerHTML = '<span class="ok">On the board.</span>';
+      update(out);
+    } catch (err) { $('status').innerHTML = `<span class="warn">Didn't send: ${err.message}</span>`; }
+  }
+
+  function update(state) {
+    list($('recent'), state.recent || []);
+    const m = state.message;
+    $('now').textContent = m ? `Showing now: "${m.text.replace(/\n/g, ' / ')}"${m.until ? ` until ${new Date(m.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}.` : 'Showing now: the clock.';
+  }
+
+  $('send').onclick = () => {
+    if (!text.value.trim()) return post('DELETE');
+    const q = new URLSearchParams({ text: text.value, minutes: $('minutes').value, align: $('align').value });
+    post('POST', '?' + q);
+  };
+  $('clear').onclick = () => post('DELETE');
+  text.addEventListener('input', preview);
+  $('align').addEventListener('change', preview);
+
+  list($('quick'), QUICK);
+  fetch('/api/board', { cache: 'no-store' }).then((r) => r.json()).then((s) => {
+    update(s);
+    if (s.message) { text.value = s.message.text; $('align').value = s.message.align || 'center'; }
+    preview();
+  }).catch(() => preview());
+})();
+</script>
+</body>
+</html>

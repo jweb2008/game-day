@@ -910,7 +910,42 @@ function teamColors(t) {
   return { color_1: c1 || [255, 255, 255], color_2: c2 };
 }
 
+// ---- message board (board.html) ----------------------------------------
+// A split-flap style board on any screen. One message at a time; with none, the board shows the clock and next game.
+// Kept in board.json so a restart or the nightly update doesn't wipe it.
+const { layout: boardLayout } = require('./public/board-layout');
+const BOARD_FILE = path.join(ROOT, 'board.json');
+const board = (() => {
+  try { return { message: null, recent: [], ...JSON.parse(fs.readFileSync(BOARD_FILE, 'utf8')) }; } catch { return { message: null, recent: [] }; }
+})();
+
+function boardState() {
+  const m = board.message;
+  return { message: m ? { ...m, ...boardLayout(m.text, m.align) } : null, recent: board.recent };
+}
+
+function saveBoard() {
+  try { fs.writeFileSync(BOARD_FILE, JSON.stringify(board, null, 2)); } catch (err) { console.error('board save:', err.message); }
+  broadcast('board', boardState());
+}
+
+// text: the message ('' clears it). minutes: how long to keep it up (0 or missing = until changed).
+function setBoard(text, minutes, align) {
+  text = String(text || '').slice(0, 400).trim();
+  if (!text) { board.message = null; saveBoard(); return boardState(); }
+  const mins = Math.max(0, Math.min(7 * 24 * 60, Number(minutes) || 0));
+  board.message = { text, align: align === 'left' ? 'left' : 'center', at: new Date().toISOString(), until: mins ? new Date(Date.now() + mins * 60000).toISOString() : null };
+  board.recent = [text, ...board.recent.filter((t) => t !== text)].slice(0, 12);
+  saveBoard();
+  return boardState();
+}
+
+function boardExpiry() {
+  if (board.message && board.message.until && Date.parse(board.message.until) <= Date.now()) { board.message = null; saveBoard(); }
+}
+
 function tick() {
+  try { boardExpiry(); } catch (err) { console.error('board expiry:', err.message); }
   try { tickInner(); } catch (err) { console.error('tick failed:', err.stack || err.message); }
 }
 
@@ -1134,6 +1169,7 @@ const server = http.createServer((req, res) => {
     clients.add(res);
     send(res, 'state', screenState());
     send(res, 'media', listMedia());
+    send(res, 'board', boardState());
     req.on('close', () => clients.delete(res));
     return;
   }
@@ -1373,6 +1409,14 @@ const server = http.createServer((req, res) => {
     return res.end(doorbell.image);
   }
   if (url.pathname === '/api/doorbell') return json(res, 200, { at: doorbell.at, picture: !!doorbell.image, lastError: doorbell.lastError, enabled: (config.doorbell || {}).enabled !== false });
+
+  // Message board: POST /api/board?text=Dinner%20is%20ready&minutes=30 (Home Assistant or the /board-edit.html page).
+  // | or a line break starts a new line; {red} {green} etc. are color tiles. text= empty, or DELETE, clears it.
+  if (url.pathname === '/api/board' && req.method === 'POST') {
+    return json(res, 200, setBoard(url.searchParams.get('text'), url.searchParams.get('minutes'), url.searchParams.get('align')));
+  }
+  if (url.pathname === '/api/board' && req.method === 'DELETE') return json(res, 200, setBoard(''));
+  if (url.pathname === '/api/board') return json(res, 200, boardState());
 
   if (url.pathname === '/api/media') return json(res, 200, { moments: MOMENTS, files: listMedia() });
   if (url.pathname.startsWith('/api/media/')) {
