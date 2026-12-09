@@ -2,3 +2,4 @@ config.local.json
 node_modules/
 media/
 update-log.json
+bets.json

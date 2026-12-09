@@ -111,6 +111,13 @@
   .ticker .tk .up { opacity: .55; }
   .ticker .tk em { font-style: normal; font-weight: 500; color: var(--muted); font-size: 3.8vmin; }
   .ticker .tk em.live { color: #ff8a8a; }
+  .ticker .tk.bet .lg { background: #d4a72c; color: #111; }
+  .ticker .tk.bet .bt { font-weight: 700; }
+  .ticker .tk.bet .res { font-style: normal; font-size: 3vmin; font-weight: 800; letter-spacing: .08em; padding: .3vmin 1vmin; border-radius: .6vmin; align-self: center; }
+  .ticker .tk.bet .res.won { background: #2e9d5b; color: #fff; }
+  .ticker .tk.bet .res.lost { background: #b8383c; color: #fff; }
+  .ticker .tk.bet .res.push { background: rgba(255,255,255,.25); }
+  .ticker .tk.bet.lost .bt { opacity: .55; text-decoration: line-through; }
   .ticker .tk .lg { font-style: normal; font-size: 3vmin; font-weight: 800; letter-spacing: .08em; padding: .3vmin 1vmin; border-radius: .6vmin; background: rgba(255,255,255,.14); align-self: center; }
 
   .stats { margin: 3vmin 5vmin 0; display: flex; flex-direction: column; gap: 1.6vmin; }
@@ -1225,6 +1232,39 @@
       const loser = (me, other) => t.state === 'post' && me.score < other.score ? ' class="up"' : '';
       const tag = many ? `<i class="lg">${esc(LG[t.league] || String(t.league || '').toUpperCase())}</i>` : '';
       return `<span class="tk">${tag}<b${loser(t.away, t.home)}>${esc(t.away.abbr)}</b>${n(t.away)}${t.state === 'pre' ? '<em>at</em>' : ''}<b${loser(t.home, t.away)}>${esc(t.home.abbr)}</b>${n(t.home)}${when}</span>`;
+    }).join('') + betsHTML();
+  }
+
+  // Betting sheet (uploaded on the status page): each bet scrolls after the games, with the score of
+  // the game it names when one is on today (matched by team abbreviation or name). ?bets=0 hides them.
+  function betGames() {
+    const out = [];
+    for (const g of Object.values((state && state.games) || {})) if (g && g.away && g.home) out.push(g);
+    for (const t of (state && state.ticker) || []) if (!out.some((g) => g.id === t.id)) out.push(t);
+    return out;
+  }
+  const reEsc = (w) => w.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
+  const wordIn = (text, word, flags) => !!word && word.length >= 2 && new RegExp('(^|[^A-Za-z])' + reEsc(word) + '([^A-Za-z]|$)', flags).test(text);
+  function betGame(text, games) {
+    const names = (t) => [t.name, t.shortDisplayName].filter((n) => n && n.length >= 4);
+    const hit = (t) => wordIn(text, t.abbr, '') || names(t).some((n) => wordIn(text, n, 'i'));
+    const found = games.filter((g) => hit(g.away) || hit(g.home));
+    const rank = { in: 0, pre: 1, post: 2 };
+    found.sort((a, b) => (rank[a.state] ?? 3) - (rank[b.state] ?? 3));
+    return found[0] || null;
+  }
+  function betsHTML() {
+    if (params.get('bets') === '0') return '';
+    const lines = (state && state.bets) || [];
+    if (!lines.length) return '';
+    const games = betGames();
+    return lines.map((b) => {
+      const g = betGame(b.text, games);
+      let score = '';
+      if (g && g.state === 'in') score = `<em class="live">${esc(g.away.abbr)} ${g.away.score} ${esc(g.home.abbr)} ${g.home.score} · ${esc(g.detail)}</em>`;
+      else if (g && g.state === 'post') score = `<em>${esc(g.away.abbr)} ${g.away.score} ${esc(g.home.abbr)} ${g.home.score} · ${esc(g.detail || 'Final')}</em>`;
+      const res = b.result ? `<i class="res ${b.result}">${b.result.toUpperCase()}</i>` : '';
+      return `<span class="tk bet${b.result ? ' ' + b.result : ''}"><i class="lg">BET</i><span class="bt">${esc(b.text)}</span>${score}${res}</span>`;
     }).join('');
   }
 
