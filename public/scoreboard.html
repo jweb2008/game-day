@@ -813,11 +813,15 @@
   }
 
   // The team whose colors lead: your team, or in a calendar game the side you cheer for (home if both or neither).
+  // A followed team's key is its abbreviation, unless two of your teams share one: the Boston Fleet
+  // goes by FLEET so it never collides with the Bruins (state.teamKeys maps FLEET back to BOS).
+  function abbrOf(key) { return (state && state.teamKeys && state.teamKeys[key]) || key; }
+
   function featuredTeam(follow, g) {
     const c = g.watch && g.watch.cheer;
     if (c === 'away') return g.away || g.home;
     if (g.watch) return g.home || g.away;
-    return [g.home, g.away].find((t) => t && t.abbr === follow) || g.home;
+    return [g.home, g.away].find((t) => t && t.abbr === abbrOf(follow)) || g.home;
   }
 
   function statusBar(g) {
@@ -1212,7 +1216,7 @@
     const rank = { in: 0, pre: 1, post: 2 };
     items.sort((a, b) => rank[a.state] - rank[b.state] || Date.parse(a.start) - Date.parse(b.start));
     // Several leagues on the ticker: tag each game with its league, so BOS the Bruins and BOS the Celtics don't blur.
-    const LG = { nfl: 'NFL', nhl: 'NHL', nba: 'NBA', mlb: 'MLB', wnba: 'WNBA' };
+    const LG = { nfl: 'NFL', nhl: 'NHL', nba: 'NBA', mlb: 'MLB', wnba: 'WNBA', pwhl: 'PWHL' };
     const many = new Set(items.map((t) => t.league)).size > 1;
     return items.map((t) => {
       let when;
@@ -1738,7 +1742,7 @@
   // `team` names the side to show when it isn't the follow key itself (a game picked on the calendar).
   function teamsFor(follow, team) {
     const g = state && state.games && state.games[follow];
-    const abbr = team || follow;
+    const abbr = team || abbrOf(follow);
     const us = g && [g.home, g.away].find((t) => t && t.abbr === abbr);
     const them = g && [g.home, g.away].find((t) => t && t.abbr !== abbr);
     return { g, us, them };
@@ -1973,7 +1977,7 @@
   function showTakeover(item) {
     const { moment, follow } = item;
     const { g, us } = teamsFor(follow, item.team);
-    const found = moment === 'anthem' ? findMedia('anthem', null) : findMedia(moment, item.team || follow, g && g.league);
+    const found = moment === 'anthem' ? findMedia('anthem', null) : findMedia(moment, item.team || abbrOf(follow), g && g.league);
     const ice = moment === 'goal' && !logoView && params.get('ice') !== '0';
     tkoEl.className = 'tko' + (moment === 'anthem' ? ' anthem' : '') + (found.video ? ' has-video' : '') + (ice ? ' shatter' : '');
     const colors = paint(tkoEl, us);
@@ -2045,7 +2049,7 @@
     bannerEl.innerHTML = `<div class="stripes"></div><b>${esc(big)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}`;
     bannerEl.hidden = false;
     let els = [];
-    if (moment) { const fg = state && state.games && state.games[follow]; const found = findMedia(moment, team || follow, fg && fg.league); if (found.audio) els = playMedia({ audio: found.audio }); }
+    if (moment) { const fg = state && state.games && state.games[follow]; const found = findMedia(moment, team || abbrOf(follow), fg && fg.league); if (found.audio) els = playMedia({ audio: found.audio }); }
     bannerTimer = setTimeout(() => {
       fadeOut(els);
       bannerEl.classList.add('out');

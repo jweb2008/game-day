@@ -4,7 +4,7 @@
   "delaySeconds": 12,
   "pollSeconds": 2,
   "idlePollSeconds": 60,
-  "tickerLeagues": ["nba"],
+  "tickerLeagues": ["nba", "pwhl"],
   "homeAssistant": {
     "url": "http://192.168.1.51",
     "webhook": "game_day_events"
@@ -27,6 +27,13 @@
       "sport": "football",
       "abbr": "KC",
       "name": "Chiefs"
+    },
+    {
+      "league": "pwhl",
+      "sport": "hockey",
+      "abbr": "BOS",
+      "key": "FLEET",
+      "name": "Fleet"
     }
   ]
 }
