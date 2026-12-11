@@ -30,6 +30,9 @@
   button { cursor: pointer; } button:hover { border-color: #46546f; }
   button.danger { color: #ff9ea1; }
   .note { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  textarea { width: 100%; min-height: 120px; font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--text); background: #1d2533; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .res { font-size: 12px; padding: 3px 8px; } .res.on { border-color: var(--text); font-weight: 700; }
+  .res.won.on { background: #1f5c3a; } .res.lost.on { background: #6b2326; } .res.push.on { background: #3a4458; }
 </style>
 </head>
 <body>
@@ -66,6 +69,22 @@
       </div>
       <div id="mstatus" class="note">A team's own file plays instead of the "Any team" one. One sound, one video and one picture per moment. For Anthem, a video or picture replaces the built-in flag. Team logo replaces ESPN's logo for that team everywhere.</div>
       <table id="mlist"></table>
+    </div>
+  </div>
+  <div class="row" style="margin-top:16px">
+    <div class="card" id="betcard">
+      <h2>Betting sheet</h2>
+      <div class="controls">
+        <input type="file" id="bfile" accept=".csv,.tsv,.txt,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      </div>
+      <textarea id="btext" placeholder="One bet per line, for example:&#10;Bills -3.5 (-110) $20&#10;Bruins ML +145&#10;KC/BUF over 47.5"></textarea>
+      <div class="controls">
+        <button id="bsave" style="font-weight:700">Show on screens</button>
+        <button id="bclear" class="danger">Clear sheet</button>
+        <span id="bstatus" class="meta"></span>
+      </div>
+      <div class="note">Pick a spreadsheet (Excel .xlsx or .csv) or a text file, or type or paste the bets. Each row becomes one bet on the bottom scroll, after the other games. When a bet names a team playing today, its score shows beside it. Mark each bet won, lost or push below as games end.</div>
+      <table id="blist"></table>
     </div>
   </div>
 
@@ -212,6 +231,132 @@
     refreshMedia();
   };
 
+  // ---- Betting sheet -----------------------------------------------------
+  // Spreadsheets are read here in the browser: each row becomes one line (its cells joined with " · ").
+  function parseDelimited(text, sep) {
+    const rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+      else if (c === '"') q = true;
+      else if (c === sep) { row.push(cell); cell = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+      else cell += c;
+    }
+    row.push(cell); rows.push(row);
+    return rows;
+  }
+
+  // A minimal .xlsx reader: unzip with the browser's own inflate, then read the first sheet's cells.
+  async function readXlsx(buf) {
+    const dv = new DataView(buf), u8 = new Uint8Array(buf);
+    let eocd = -1;
+    for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error('not an Excel file');
+    const files = {};
+    let p = dv.getUint32(eocd + 16, true);
+    for (let n = dv.getUint16(eocd + 10, true); n > 0; n--) {
+      const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true);
+      const nameLen = dv.getUint16(p + 28, true), extra = dv.getUint16(p + 30, true), comment = dv.getUint16(p + 32, true);
+      const local = dv.getUint32(p + 42, true);
+      files[new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nameLen))] = { method, size, local };
+      p += 46 + nameLen + extra + comment;
+    }
+    async function read(name) {
+      const f = files[name];
+      if (!f) return null;
+      const start = f.local + 30 + dv.getUint16(f.local + 26, true) + dv.getUint16(f.local + 28, true);
+      const data = u8.subarray(start, start + f.size);
+      if (f.method === 0) return new TextDecoder().decode(data);
+      const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return await new Response(stream).text();
+    }
+    const xml = (t) => new DOMParser().parseFromString(t, 'application/xml');
+    const shared = [];
+    const ss = await read('xl/sharedStrings.xml');
+    if (ss) for (const si of xml(ss).getElementsByTagName('si')) shared.push([...si.getElementsByTagName('t')].map((t) => t.textContent).join(''));
+    const sheetName = Object.keys(files).filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort((a, b) => parseInt(a.match(/\d+/)) - parseInt(b.match(/\d+/)))[0];
+    if (!sheetName) throw new Error('no sheet found in that file');
+    const doc = xml(await read(sheetName));
+    const col = (ref) => [...ref.replace(/\d+/g, '')].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+    const rows = [];
+    for (const r of doc.getElementsByTagName('row')) {
+      const row = [];
+      for (const c of r.getElementsByTagName('c')) {
+        const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
+        let val = '';
+        if (t === 's') val = shared[Number(v && v.textContent)] || '';
+        else if (t === 'inlineStr') val = [...c.getElementsByTagName('t')].map((x) => x.textContent).join('');
+        else if (v) val = v.textContent;
+        if (t !== 's' && t !== 'inlineStr' && t !== 'str' && /^-?\d+\.\d{6,}$/.test(val)) val = String(Math.round(Number(val) * 100) / 100);
+        row[c.getAttribute('r') ? col(c.getAttribute('r')) : row.length] = val;
+      }
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  // Rows to bet lines: empty rows dropped, a header row (words only, like "Team, Pick, Odds") dropped.
+  function rowsToLines(rows) {
+    const clean = rows.map((r) => [...r].map((c) => String(c ?? '').trim()).filter(Boolean)).filter((r) => r.length);
+    if (clean.length > 1 && clean[0].length > 1 && !/\d/.test(clean[0].join('')) && /\b(team|pick|bet|odds|line|wager|stake|risk|game|matchup|spread|type|to win|payout)\b/i.test(clean[0].join(' '))) clean.shift();
+    return clean.map((r) => r.join(' · '));
+  }
+
+  $('bfile').onchange = async () => {
+    const file = $('bfile').files[0];
+    if (!file) return;
+    try {
+      let lines;
+      if (/\.xlsx$/i.test(file.name)) lines = rowsToLines(await readXlsx(await file.arrayBuffer()));
+      else {
+        const text = await file.text();
+        lines = /\.(csv|tsv)$/i.test(file.name) ? rowsToLines(parseDelimited(text, /\.tsv$/i.test(file.name) ? '\t' : ',')) : text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      }
+      $('btext').value = lines.join('\n');
+      $('bstatus').textContent = `Read ${lines.length} bet${lines.length === 1 ? '' : 's'} from ${file.name}. Check them, then press Show on screens.`;
+    } catch (err) {
+      $('bstatus').textContent = `Couldn't read ${file.name}: ${err.message}. Try saving it as .csv.`;
+    }
+    $('bfile').value = '';
+  };
+
+  function renderBets(b) {
+    const lines = b.lines || [];
+    $('blist').innerHTML = lines.length
+      ? lines.map((l, i) => `<tr><td>${esc(l.text)}</td><td style="white-space:nowrap">` +
+        ['won', 'lost', 'push'].map((r) => `<button class="res ${r}${l.result === r ? ' on' : ''}" data-line="${i}" data-r="${l.result === r ? 'none' : r}">${r[0].toUpperCase() + r.slice(1)}</button>`).join(' ') + '</td></tr>').join('')
+      : '<tr><td class="empty">No betting sheet on the screens.</td></tr>';
+  }
+  async function loadBets(fill) {
+    const b = await (await fetch('/api/bets')).json();
+    renderBets(b);
+    if (fill && !$('btext').value) $('btext').value = (b.lines || []).map((l) => l.text).join('\n');
+  }
+  $('blist').onclick = async (e) => {
+    const { line, r } = e.target.dataset;
+    if (line === undefined) return;
+    const res = await fetch(`/api/bets?line=${line}&result=${r}`, { method: 'POST' });
+    renderBets(await res.json());
+  };
+  $('bsave').onclick = async () => {
+    const texts = $('btext').value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    // Keep a bet's won/lost mark when its line is unchanged.
+    const old = ((await (await fetch('/api/bets')).json()).lines || []);
+    const lines = texts.map((text) => ({ text, result: (old.find((o) => o.text === text) || {}).result || null }));
+    const r = await fetch('/api/bets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines }) });
+    const j = await r.json().catch(() => ({}));
+    $('bstatus').textContent = r.ok ? `${j.lines.length} bet${j.lines.length === 1 ? '' : 's'} on the bottom scroll.` : `Save failed: ${j.error || r.status}`;
+    if (r.ok) renderBets(j);
+  };
+  $('bclear').onclick = async () => {
+    const r = await fetch('/api/bets', { method: 'DELETE' });
+    $('btext').value = '';
+    $('bstatus').textContent = 'Sheet cleared from the screens.';
+    renderBets(await r.json());
+  };
+
+  loadBets(true);
   setupTests();
   refreshMedia();
   connect();

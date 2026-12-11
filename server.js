@@ -169,8 +169,8 @@ function tickerItems(sb, league) {
     const g = normalizeEvent(ev, league);
     return {
       id: g.id, league, state: g.state, detail: g.detail, start: g.start, period: g.period, clock: g.clock,
-      away: g.away ? { abbr: g.away.abbr, score: g.away.score } : null,
-      home: g.home ? { abbr: g.home.abbr, score: g.home.score } : null,
+      away: g.away ? { abbr: g.away.abbr, name: g.away.name, score: g.away.score } : null,
+      home: g.home ? { abbr: g.home.abbr, name: g.home.name, score: g.home.score } : null,
     };
   }).filter((t) => t.away && t.home);
 }
@@ -897,6 +897,7 @@ function screenState() {
     teamKeys: Object.fromEntries(config.teams.filter((t) => keyOf(t) !== t.abbr).map((t) => [keyOf(t), t.abbr])), // FLEET -> BOS
     slot: slotPick(games),
     ticker: shown ? shown.ticker || [] : [],
+    bets: bets.lines,
   };
 }
 
@@ -1114,6 +1115,40 @@ function takeover(type, team) {
   if (type === 'anthem') return { type: 'anthem', at };
   if (type === 'clear') return { type: 'clear', at };
   return null;
+}
+
+// ---- Betting sheet ---------------------------------------------------
+// Picks uploaded from the status page scroll along the bottom of the screens with the other games.
+// One line per bet; each can be marked won, lost or push. Saved in bets.json (never in git).
+const BETS_FILE = path.join(ROOT, 'bets.json');
+const MAX_BETS = 60, MAX_BET_CHARS = 140;
+const BET_RESULTS = ['won', 'lost', 'push'];
+let bets = { lines: [], at: null };
+try { bets = { lines: [], ...JSON.parse(fs.readFileSync(BETS_FILE, 'utf8')) }; } catch {}
+
+function cleanBets(lines) {
+  return (Array.isArray(lines) ? lines : [])
+    .map((l) => (typeof l === 'string' ? { text: l } : l || {}))
+    .map((l) => ({ text: String(l.text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_BET_CHARS), result: BET_RESULTS.includes(l.result) ? l.result : null }))
+    .filter((l) => l.text)
+    .slice(0, MAX_BETS);
+}
+
+function saveBets(lines) {
+  bets = { lines: cleanBets(lines), at: new Date().toISOString() };
+  if (bets.lines.length) fs.writeFileSync(BETS_FILE, JSON.stringify(bets, null, 2));
+  else fs.rmSync(BETS_FILE, { force: true });
+  broadcast('state', screenState());
+  return bets;
+}
+
+function readJsonBody(req, limit = 256 * 1024) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > limit) { reject(new Error('too big')); req.destroy(); } });
+    req.on('end', () => { try { resolve(JSON.parse(body || '{}')); } catch { reject(new Error('not valid JSON')); } });
+    req.on('error', reject);
+  });
 }
 
 // ---- web --------------------------------------------------------------
@@ -1390,6 +1425,25 @@ const server = http.createServer((req, res) => {
     return res.end(doorbell.image);
   }
   if (url.pathname === '/api/doorbell') return json(res, 200, { at: doorbell.at, picture: !!doorbell.image, lastError: doorbell.lastError, enabled: (config.doorbell || {}).enabled !== false });
+
+  // Betting sheet: GET it, POST {lines: ["Bills -3.5", ...]} to replace it, POST ?line=0&result=won|lost|push|none
+  // to mark one bet, DELETE to clear it.
+  if (url.pathname === '/api/bets' && req.method === 'GET') return json(res, 200, bets);
+  if (url.pathname === '/api/bets' && req.method === 'DELETE') return json(res, 200, saveBets([]));
+  if (url.pathname === '/api/bets' && req.method === 'POST') {
+    if (url.searchParams.has('line')) {
+      const i = Number(url.searchParams.get('line'));
+      const result = String(url.searchParams.get('result') || '').toLowerCase();
+      if (!bets.lines[i]) return json(res, 404, { error: 'no bet on that line' });
+      if (result !== 'none' && !BET_RESULTS.includes(result)) return json(res, 400, { error: 'result must be won, lost, push or none' });
+      const lines = bets.lines.map((l, j) => (j === i ? { ...l, result: result === 'none' ? null : result } : l));
+      return json(res, 200, saveBets(lines));
+    }
+    readJsonBody(req)
+      .then((b) => json(res, 200, saveBets(b.lines)))
+      .catch((err) => json(res, 400, { error: err.message }));
+    return;
+  }
 
   if (url.pathname === '/api/media') return json(res, 200, { moments: MOMENTS, files: listMedia() });
   if (url.pathname.startsWith('/api/media/')) {
