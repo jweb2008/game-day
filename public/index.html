@@ -26,7 +26,7 @@
   .empty { color: var(--muted); }
   h2 { font-size: 16px; margin: 0 0 10px; }
   .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-  select, button, input[type=file] { font: inherit; color: var(--text); background: #1d2533; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+  select, button, input[type=file], input[type=text], input[type=number], input[type=date] { font: inherit; color: var(--text); background: #1d2533; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
   button { cursor: pointer; } button:hover { border-color: #46546f; }
   button.danger { color: #ff9ea1; }
   .note { color: var(--muted); font-size: 13px; margin-top: 6px; }
@@ -73,18 +73,48 @@
   </div>
   <div class="row" style="margin-top:16px">
     <div class="card" id="betcard">
-      <h2>Betting sheet</h2>
-      <div class="controls">
-        <input type="file" id="bfile" accept=".csv,.tsv,.txt,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      <h2>Bet tracker</h2>
+      <h3 style="margin:4px 0 6px;font-size:15px">Kalshi</h3>
+      <div id="kstatus" class="meta">Checking…</div>
+      <div id="kform" class="controls" style="display:none;flex-wrap:wrap">
+        <label>Key ID <input id="kid" type="text" autocomplete="off" spellcheck="false" style="width:300px" placeholder="from Kalshi, Account, API Keys"></label>
+        <label>Private key file <input id="kfile" type="file" accept=".key,.pem,.txt,text/plain"></label>
+        <button id="kconnect" style="font-weight:700">Connect</button>
       </div>
-      <textarea id="btext" placeholder="One bet per line, for example:&#10;Bills -3.5 (-110) $20&#10;Bruins ML +145&#10;KC/BUF over 47.5"></textarea>
-      <div class="controls">
-        <button id="bsave" style="font-weight:700">Show on screens</button>
-        <button id="bclear" class="danger">Clear sheet</button>
-        <span id="bstatus" class="meta"></span>
+      <div id="kconn" class="controls" style="display:none"><button id="kdisc" class="danger">Disconnect Kalshi</button></div>
+      <div class="note">Your Kalshi bets show up by themselves, open ones with what they pay and settled ones as won or lost. Read only: the tracker can't trade. The key file stays on this box.</div>
+
+      <h3 style="margin:14px 0 6px;font-size:15px">Add a bet (DraftKings or any book)</h3>
+      <div class="controls" style="flex-wrap:wrap">
+        <label>Book <select id="pbook"><option>DraftKings</option><option>FanDuel</option><option>BetMGM</option><option>Other</option></select></label>
+        <label>League <select id="pleague"></select></label>
+        <label>Date <input id="pdate" type="date"></label>
+        <label>Game <select id="pgame"><option value="">Pick a league and date</option></select></label>
       </div>
-      <div class="note">Pick a spreadsheet (Excel .xlsx or .csv) or a text file, or type or paste the bets. Each row becomes one bet on the bottom scroll, after the other games. When a bet names a team playing today, its score shows beside it. Mark each bet won, lost or push below as games end.</div>
-      <table id="blist"></table>
+      <div class="controls" style="flex-wrap:wrap">
+        <label>Bet <select id="pkind"><option value="ml">Moneyline</option><option value="spread">Spread</option><option value="total">Total (over/under)</option><option value="prop">Prop</option></select></label>
+        <label>Pick <select id="pside"></select></label>
+        <label id="plinew">Line <input id="pline" type="number" step="0.5" style="width:80px" placeholder="-3.5"></label>
+        <label id="ppropw" style="display:none">Prop <input id="pprop" type="text" style="width:220px" placeholder="Pastrnak anytime goal"></label>
+        <label>Odds <input id="podds" type="number" step="1" style="width:80px" placeholder="-110"></label>
+        <label>Stake $ <input id="pstake" type="number" step="1" min="0" style="width:80px" placeholder="20"></label>
+        <button id="padd" style="font-weight:700">Add bet</button>
+        <span id="pstatus" class="meta"></span>
+      </div>
+      <div class="note">Moneyline, spread and total bets mark themselves won, lost or push when the game goes final. Props you mark by hand.</div>
+
+      <table id="blist" style="margin-top:10px"></table>
+      <div class="controls"><button id="bclear" class="danger">Clear my bets</button> <span id="bstatus" class="meta"></span></div>
+
+      <details style="margin-top:10px">
+        <summary class="meta" style="cursor:pointer">Other ways to add bets (paste text or upload a sheet)</summary>
+        <div class="controls">
+          <input type="file" id="bfile" accept=".csv,.tsv,.txt,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+        </div>
+        <textarea id="btext" placeholder="One bet per line, for example:&#10;Bills -3.5 (-110) $20"></textarea>
+        <div class="controls"><button id="bsave">Save typed bets</button></div>
+        <div class="note">This box holds only typed or uploaded bets. Picked bets and Kalshi bets stay as they are.</div>
+      </details>
     </div>
   </div>
 
@@ -314,35 +344,47 @@
         lines = /\.(csv|tsv)$/i.test(file.name) ? rowsToLines(parseDelimited(text, /\.tsv$/i.test(file.name) ? '\t' : ',')) : text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
       }
       $('btext').value = lines.join('\n');
-      $('bstatus').textContent = `Read ${lines.length} bet${lines.length === 1 ? '' : 's'} from ${file.name}. Check them, then press Show on screens.`;
+      $('bstatus').textContent = `Read ${lines.length} bet${lines.length === 1 ? '' : 's'} from ${file.name}. Check them, then press Save typed bets.`;
     } catch (err) {
       $('bstatus').textContent = `Couldn't read ${file.name}: ${err.message}. Try saving it as .csv.`;
     }
     $('bfile').value = '';
   };
 
+  // Each line of the tracker: picked bets and Kalshi bets show where they came from.
+  const SRC = (l) => (l.source === 'kalshi' ? 'Kalshi' : l.gameId ? (l.book || 'DraftKings') : 'Typed');
   function renderBets(b) {
     const lines = b.lines || [];
     $('blist').innerHTML = lines.length
-      ? lines.map((l, i) => `<tr><td>${esc(l.text)}</td><td style="white-space:nowrap">` +
-        ['won', 'lost', 'push'].map((r) => `<button class="res ${r}${l.result === r ? ' on' : ''}" data-line="${i}" data-r="${l.result === r ? 'none' : r}">${r[0].toUpperCase() + r.slice(1)}</button>`).join(' ') + '</td></tr>').join('')
-      : '<tr><td class="empty">No betting sheet on the screens.</td></tr>';
+      ? lines.map((l, i) => {
+        const tag = `<span class="meta" style="display:inline-block;min-width:70px;margin-right:10px">${esc(SRC(l))}</span>`;
+        const marks = l.source === 'kalshi'
+          ? (l.result ? `<b>${esc(l.result.toUpperCase())}</b>` : '<span class="meta">open</span>')
+          : ['won', 'lost', 'push'].map((r) => `<button class="res ${r}${l.result === r ? ' on' : ''}" data-line="${i}" data-r="${l.result === r ? 'none' : r}">${r[0].toUpperCase() + r.slice(1)}</button>`).join(' ') +
+            ` <button class="danger" data-rm="${i}" title="Remove this bet">✕</button>`;
+        return `<tr><td>${tag}${esc(l.text)}</td><td style="white-space:nowrap">${marks}</td></tr>`;
+      }).join('')
+      : '<tr><td class="empty">No bets on the screens.</td></tr>';
   }
+  const typed = (l) => !l.gameId && l.source !== 'kalshi';
   async function loadBets(fill) {
     const b = await (await fetch('/api/bets')).json();
     renderBets(b);
-    if (fill && !$('btext').value) $('btext').value = (b.lines || []).map((l) => l.text).join('\n');
+    if (fill && !$('btext').value) $('btext').value = (b.lines || []).filter(typed).map((l) => l.text).join('\n');
   }
   $('blist').onclick = async (e) => {
-    const { line, r } = e.target.dataset;
-    if (line === undefined) return;
-    const res = await fetch(`/api/bets?line=${line}&result=${r}`, { method: 'POST' });
-    renderBets(await res.json());
+    const { line, r, rm } = e.target.dataset;
+    let res;
+    if (rm !== undefined) res = await fetch(`/api/bets/remove?line=${rm}`, { method: 'POST' });
+    else if (line !== undefined) res = await fetch(`/api/bets?line=${line}&result=${r}`, { method: 'POST' });
+    else return;
+    const j = await res.json();
+    if (res.ok) { renderBets(j); $('btext').value = j.lines.filter(typed).map((l) => l.text).join('\n'); }
   };
   $('bsave').onclick = async () => {
     const texts = $('btext').value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     // Keep a bet's won/lost mark when its line is unchanged.
-    const old = ((await (await fetch('/api/bets')).json()).lines || []);
+    const old = ((await (await fetch('/api/bets')).json()).lines || []).filter(typed);
     const lines = texts.map((text) => ({ text, result: (old.find((o) => o.text === text) || {}).result || null }));
     const r = await fetch('/api/bets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines }) });
     const j = await r.json().catch(() => ({}));
@@ -352,11 +394,99 @@
   $('bclear').onclick = async () => {
     const r = await fetch('/api/bets', { method: 'DELETE' });
     $('btext').value = '';
-    $('bstatus').textContent = 'Sheet cleared from the screens.';
+    $('bstatus').textContent = 'Your bets are cleared. Kalshi bets stay while Kalshi is connected.';
     renderBets(await r.json());
   };
 
+  // ---- Add a bet: pick the game, then the bet ------------------------------
+  let pgames = [];
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  $('pdate').value = ymd(new Date());
+  async function loadLeagues() {
+    const j = await (await fetch('/api/leagues')).json();
+    const teamLeagues = (j.leagues || []).filter((l) => (l.kind || 'team') === 'team');
+    $('pleague').innerHTML = teamLeagues.map((l) => `<option value="${esc(l.key)}">${esc(l.name)}</option>`).join('');
+    const last = localStorage.getItem('betLeague');
+    if (last && teamLeagues.some((l) => l.key === last)) $('pleague').value = last;
+    loadGames();
+  }
+  async function loadGames() {
+    const lg = $('pleague').value, date = $('pdate').value.replace(/-/g, '');
+    if (!lg || !date) return;
+    localStorage.setItem('betLeague', lg);
+    $('pgame').innerHTML = '<option value="">Loading games…</option>';
+    try {
+      const r = await fetch(`/api/calendar?league=${encodeURIComponent(lg)}&date=${date}`);
+      pgames = r.ok ? (await r.json()).filter((g) => g.away && g.home) : [];
+    } catch { pgames = []; }
+    const time = (g) => new Date(g.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    $('pgame').innerHTML = pgames.length
+      ? pgames.map((g) => `<option value="${esc(g.id)}">${esc(g.away.abbr)} at ${esc(g.home.abbr)} · ${g.state === 'pre' ? time(g) : esc(g.detail || '')}</option>`).join('')
+      : '<option value="">No games that day</option>';
+    sides();
+  }
+  function sides() {
+    const g = pgames.find((x) => x.id === $('pgame').value), kind = $('pkind').value;
+    const opts = kind === 'total' ? [['over', 'Over'], ['under', 'Under']]
+      : g ? [['away', `${g.away.abbr}${g.away.name ? ' ' + g.away.name : ''}`], ['home', `${g.home.abbr}${g.home.name ? ' ' + g.home.name : ''}`]] : [];
+    $('pside').innerHTML = opts.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('');
+    $('pside').parentElement.style.display = kind === 'prop' ? 'none' : '';
+    $('plinew').style.display = kind === 'spread' || kind === 'total' ? '' : 'none';
+    $('pline').placeholder = kind === 'total' ? '47.5' : '-3.5';
+    $('ppropw').style.display = kind === 'prop' ? '' : 'none';
+  }
+  $('pleague').onchange = loadGames;
+  $('pdate').onchange = loadGames;
+  $('pgame').onchange = sides;
+  $('pkind').onchange = sides;
+  $('padd').onclick = async () => {
+    const g = pgames.find((x) => x.id === $('pgame').value);
+    if (!g) { $('pstatus').textContent = 'Pick a game first.'; return; }
+    const kind = $('pkind').value;
+    if ((kind === 'spread' || kind === 'total') && $('pline').value === '') { $('pstatus').textContent = 'Type the line, like -3.5 or 47.5.'; return; }
+    if (kind === 'prop' && !$('pprop').value.trim()) { $('pstatus').textContent = 'Type what the prop is.'; return; }
+    const body = {
+      book: $('pbook').value, league: $('pleague').value, gameId: g.id, date: $('pdate').value.replace(/-/g, ''), start: g.start,
+      away: g.away.abbr, home: g.home.abbr, kind, side: $('pside').value, line: $('pline').value,
+      odds: $('podds').value, stake: $('pstake').value, prop: $('pprop').value,
+    };
+    const r = await fetch('/api/bets/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { $('pstatus').textContent = `Not added: ${j.error || r.status}`; return; }
+    renderBets(j);
+    $('pstatus').textContent = `Added: ${j.lines[j.lines.length - 1].text}`;
+    for (const id of ['pline', 'podds', 'pstake', 'pprop']) $(id).value = '';
+  };
+
+  // ---- Kalshi connection ----------------------------------------------------
+  function showKalshi(k) {
+    $('kform').style.display = k.connected ? 'none' : '';
+    $('kconn').style.display = k.connected ? '' : 'none';
+    const when = k.lastSync ? ` Last read ${new Date(k.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '';
+    $('kstatus').textContent = k.connected
+      ? `Connected (key ${k.keyId || ''}). ${k.count || 0} Kalshi bet${k.count === 1 ? '' : 's'} on the scroll.${when}${k.error ? ' Problem: ' + k.error : ''}`
+      : (k.error ? `Not connected: ${k.error}` : 'Not connected.');
+  }
+  async function loadKalshi() { try { showKalshi(await (await fetch('/api/kalshi')).json()); } catch {} }
+  $('kconnect').onclick = async () => {
+    const keyId = $('kid').value.trim(), file = $('kfile').files[0];
+    if (!keyId || !file) { $('kstatus').textContent = 'Paste the Key ID and pick the private key file Kalshi gave you.'; return; }
+    $('kstatus').textContent = 'Checking the key with Kalshi…';
+    const r = await fetch('/api/kalshi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keyId, pem: await file.text() }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { $('kstatus').textContent = `Not connected: ${j.error || r.status}`; return; }
+    $('kid').value = ''; $('kfile').value = '';
+    showKalshi(j); loadBets();
+  };
+  $('kdisc').onclick = async () => {
+    showKalshi(await (await fetch('/api/kalshi', { method: 'DELETE' })).json());
+    loadBets();
+  };
+
   loadBets(true);
+  loadLeagues();
+  loadKalshi();
+  setInterval(() => { loadBets(); loadKalshi(); }, 60000);
   setupTests();
   refreshMedia();
   connect();

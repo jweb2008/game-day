@@ -1248,12 +1248,20 @@
   const reEsc = (w) => w.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
   const wordIn = (text, word, flags) => !!word && word.length >= 2 && new RegExp('(^|[^A-Za-z])' + reEsc(word) + '([^A-Za-z]|$)', flags).test(text);
   function betGame(text, games) {
-    const names = (t) => [t.name, t.shortDisplayName].filter((n) => n && n.length >= 4);
+    // Abbreviation, team name, or city (Kalshi says "New York R at Boston"). A game naming both
+    // teams beats one naming only one.
+    const names = (t) => [t.name, t.shortDisplayName, t.location].filter((n) => n && n.length >= 4);
     const hit = (t) => wordIn(text, t.abbr, '') || names(t).some((n) => wordIn(text, n, 'i'));
-    const found = games.filter((g) => hit(g.away) || hit(g.home));
+    const both = (g) => (hit(g.away) ? 1 : 0) + (hit(g.home) ? 1 : 0);
+    const found = games.filter((g) => both(g) > 0);
     const rank = { in: 0, pre: 1, post: 2 };
-    found.sort((a, b) => (rank[a.state] ?? 3) - (rank[b.state] ?? 3));
+    found.sort((a, b) => both(b) - both(a) || (rank[a.state] ?? 3) - (rank[b.state] ?? 3));
     return found[0] || null;
+  }
+  // The ticker tag says where the bet is: KALSHI, DK for DraftKings, FD, MGM, else BET.
+  function betTag(b) {
+    if (b.source === 'kalshi') return 'KALSHI';
+    return ({ DraftKings: 'DK', FanDuel: 'FD', BetMGM: 'MGM' })[b.book] || 'BET';
   }
   function betsHTML() {
     if (params.get('bets') === '0') return '';
@@ -1261,12 +1269,12 @@
     if (!lines.length) return '';
     const games = betGames();
     return lines.map((b) => {
-      const g = betGame(b.text, games);
+      const g = (b.gameId && games.find((x) => String(x.id) === String(b.gameId))) || betGame(b.text, games);
       let score = '';
       if (g && g.state === 'in') score = `<em class="live">${esc(g.away.abbr)} ${g.away.score} ${esc(g.home.abbr)} ${g.home.score} · ${esc(g.detail)}</em>`;
       else if (g && g.state === 'post') score = `<em>${esc(g.away.abbr)} ${g.away.score} ${esc(g.home.abbr)} ${g.home.score} · ${esc(g.detail || 'Final')}</em>`;
       const res = b.result ? `<i class="res ${b.result}">${b.result.toUpperCase()}</i>` : '';
-      return `<span class="tk bet${b.result ? ' ' + b.result : ''}"><i class="lg">BET</i><span class="bt">${esc(b.text)}</span>${score}${res}</span>`;
+      return `<span class="tk bet${b.result ? ' ' + b.result : ''}"><i class="lg">${esc(betTag(b))}</i><span class="bt">${esc(b.text)}</span>${score}${res}</span>`;
     }).join('');
   }
 
