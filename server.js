@@ -13,6 +13,8 @@ const nhlOverlay = new NhlOverlay();
 const { fetchSummary, fetchGamelog, fetchStandings, pickStats } = require('./lib/stats');
 const { pickScoring, pickStars, pickBox, pickStandings, pickLastFive, pickMatchup, pickForm, pickLeaders, pickPeople, pickDrives } = require('./lib/summary');
 const { LEAGUES, SPORTS, league: leagueInfo } = require('./lib/leagues');
+const { cleanPick, describe: describePick, grade: gradePick } = require('./lib/bets');
+const { Kalshi } = require('./lib/kalshi');
 
 // The sport for a league key: your teams' leagues first, then the calendar's catalog.
 function sportOf(lg) {
@@ -169,8 +171,8 @@ function tickerItems(sb, league) {
     const g = normalizeEvent(ev, league);
     return {
       id: g.id, league, state: g.state, detail: g.detail, start: g.start, period: g.period, clock: g.clock,
-      away: g.away ? { abbr: g.away.abbr, name: g.away.name, score: g.away.score } : null,
-      home: g.home ? { abbr: g.home.abbr, name: g.home.name, score: g.home.score } : null,
+      away: g.away ? { abbr: g.away.abbr, name: g.away.name, location: g.away.location, score: g.away.score } : null,
+      home: g.home ? { abbr: g.home.abbr, name: g.home.name, location: g.home.location, score: g.home.score } : null,
     };
   }).filter((t) => t.away && t.home);
 }
@@ -1126,16 +1128,71 @@ const BET_RESULTS = ['won', 'lost', 'push'];
 let bets = { lines: [], at: null };
 try { bets = { lines: [], ...JSON.parse(fs.readFileSync(BETS_FILE, 'utf8')) }; } catch {}
 
+// A line is free text, a bet picked from a game (DraftKings or another book: graded from the final
+// score), or a Kalshi position (source "kalshi", replaced on every sync).
 function cleanBets(lines) {
   return (Array.isArray(lines) ? lines : [])
     .map((l) => (typeof l === 'string' ? { text: l } : l || {}))
-    .map((l) => ({ text: String(l.text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_BET_CHARS), result: BET_RESULTS.includes(l.result) ? l.result : null }))
+    .map((l) => {
+      const result = BET_RESULTS.includes(l.result) ? l.result : null;
+      const pick = cleanPick(l);
+      if (pick) return { ...pick, text: describePick(pick).slice(0, MAX_BET_CHARS), result };
+      const out = { text: String(l.text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_BET_CHARS), result };
+      if (l.source === 'kalshi') Object.assign(out, { source: 'kalshi', book: 'Kalshi', ref: String(l.ref || '').slice(0, 80), stake: Number(l.stake) || 0, toWin: Number(l.toWin) || 0 });
+      return out;
+    })
     .filter((l) => l.text)
     .slice(0, MAX_BETS);
 }
 
-function saveBets(lines) {
-  bets = { lines: cleanBets(lines), at: new Date().toISOString() };
+// Picked bets grade themselves once their game is final (checked every minute).
+async function gradeBets() {
+  const open = bets.lines.filter((l) => l.gameId && !l.result && l.kind !== 'prop' && l.date && (!l.start || Date.parse(l.start) < Date.now()));
+  if (!open.length) return;
+  let changed = false;
+  const lines = bets.lines.slice();
+  for (const l of open) {
+    let games;
+    try { games = await calendarDay(l.league, l.date); } catch (err) { console.error('bet grading:', err.message); continue; }
+    const r = gradePick(l, games.find((g) => String(g.id) === String(l.gameId)));
+    if (r) { lines[lines.indexOf(l)] = { ...l, result: r }; changed = true; console.log(`bet ${r}: ${l.text}`); }
+  }
+  if (changed) saveBets(lines, { keepAt: true });
+}
+
+// ---- Kalshi --------------------------------------------------------------
+// With a key set on the status page, open positions and results from the last 36 hours scroll with
+// the bets, refreshed every minute. Read only. The key stays on this box (kalshi-key.pem).
+const KALSHI_KEY_FILE = path.join(ROOT, 'kalshi-key.pem');
+let kalshi = null;
+const kalshiStatus = { lastSync: null, error: null, count: 0 };
+function startKalshi() {
+  kalshi = null;
+  const k = config.kalshi || {};
+  if (!k.keyId || !fs.existsSync(KALSHI_KEY_FILE)) return;
+  try { kalshi = new Kalshi(k.keyId, fs.readFileSync(KALSHI_KEY_FILE, 'utf8')); }
+  catch (err) { kalshiStatus.error = err.message; }
+}
+async function syncKalshi() {
+  if (!kalshi) return;
+  try {
+    const fresh = await kalshi.bets();
+    kalshiStatus.lastSync = new Date().toISOString(); kalshiStatus.error = null; kalshiStatus.count = fresh.length;
+    const mine = bets.lines.filter((l) => l.source !== 'kalshi');
+    const before = JSON.stringify(bets.lines.filter((l) => l.source === 'kalshi'));
+    const after = cleanBets(fresh);
+    if (JSON.stringify(after) !== before) saveBets([...mine, ...after], { keepAt: true });
+  } catch (err) {
+    if (kalshiStatus.error !== err.message) console.error('kalshi:', err.message);
+    kalshiStatus.error = err.message;
+  }
+}
+startKalshi();
+setInterval(() => { syncKalshi(); gradeBets().catch((err) => console.error('bet grading:', err.message)); }, 60 * 1000);
+setTimeout(() => { syncKalshi(); gradeBets().catch(() => {}); }, 5000);
+
+function saveBets(lines, { keepAt } = {}) {
+  bets = { lines: cleanBets(lines), at: keepAt && bets.at ? bets.at : new Date().toISOString() };
   if (bets.lines.length) fs.writeFileSync(BETS_FILE, JSON.stringify(bets, null, 2));
   else fs.rmSync(BETS_FILE, { force: true });
   broadcast('state', screenState());
@@ -1429,18 +1486,70 @@ const server = http.createServer((req, res) => {
   // Betting sheet: GET it, POST {lines: ["Bills -3.5", ...]} to replace it, POST ?line=0&result=won|lost|push|none
   // to mark one bet, DELETE to clear it.
   if (url.pathname === '/api/bets' && req.method === 'GET') return json(res, 200, bets);
-  if (url.pathname === '/api/bets' && req.method === 'DELETE') return json(res, 200, saveBets([]));
+  // DELETE clears your own bets; Kalshi's stay while it's connected (they come back on the next sync).
+  if (url.pathname === '/api/bets' && req.method === 'DELETE') return json(res, 200, saveBets(bets.lines.filter((l) => l.source === 'kalshi')));
+  // Add one bet (a pick from a game, or a line of text) to the end of the sheet.
+  if (url.pathname === '/api/bets/add' && req.method === 'POST') {
+    readJsonBody(req)
+      .then((b) => {
+        const [one] = cleanBets([b]);
+        if (!one) return json(res, 400, { error: 'pick a game, a bet type and a side (spreads and totals need the line)' });
+        return json(res, 200, saveBets([...bets.lines, one]));
+      })
+      .catch((err) => json(res, 400, { error: err.message }));
+    return;
+  }
+  // Remove one line (?line=3).
+  if (url.pathname === '/api/bets/remove' && req.method === 'POST') {
+    const i = Number(url.searchParams.get('line'));
+    if (!bets.lines[i] || bets.lines[i].source === 'kalshi') return json(res, 404, { error: 'no bet of yours on that line' });
+    return json(res, 200, saveBets(bets.lines.filter((_, j) => j !== i)));
+  }
+
+  // Kalshi: GET the connection, POST {keyId, pem} to connect (checked with one read before it's
+  // kept), DELETE to disconnect. The key is never sent back.
+  if (url.pathname === '/api/kalshi' && req.method === 'GET') {
+    return json(res, 200, { connected: !!kalshi, keyId: kalshi ? kalshi.keyId.slice(0, 8) + '…' : null, ...kalshiStatus });
+  }
+  if (url.pathname === '/api/kalshi' && req.method === 'POST') {
+    readJsonBody(req, 64 * 1024)
+      .then(async (b) => {
+        const k = new Kalshi(b.keyId, String(b.pem || ''));
+        await k.get('/portfolio/balance'); // proves the key works before it's saved
+        fs.writeFileSync(KALSHI_KEY_FILE, String(b.pem), { mode: 0o600 });
+        config.kalshi = { keyId: k.keyId };
+        saveLocal({ kalshi: config.kalshi });
+        kalshiStatus.error = null;
+        startKalshi();
+        await syncKalshi();
+        json(res, 200, { connected: !!kalshi, keyId: kalshi ? kalshi.keyId.slice(0, 8) + '…' : null, ...kalshiStatus });
+      })
+      .catch((err) => json(res, 400, { error: err.message }));
+    return;
+  }
+  if (url.pathname === '/api/kalshi' && req.method === 'DELETE') {
+    fs.rmSync(KALSHI_KEY_FILE, { force: true });
+    config.kalshi = null; saveLocal({ kalshi: null });
+    kalshi = null; Object.assign(kalshiStatus, { lastSync: null, error: null, count: 0 });
+    saveBets(bets.lines.filter((l) => l.source !== 'kalshi'));
+    return json(res, 200, { connected: false });
+  }
   if (url.pathname === '/api/bets' && req.method === 'POST') {
     if (url.searchParams.has('line')) {
       const i = Number(url.searchParams.get('line'));
       const result = String(url.searchParams.get('result') || '').toLowerCase();
       if (!bets.lines[i]) return json(res, 404, { error: 'no bet on that line' });
       if (result !== 'none' && !BET_RESULTS.includes(result)) return json(res, 400, { error: 'result must be won, lost, push or none' });
+      if (bets.lines[i].source === 'kalshi') return json(res, 400, { error: 'Kalshi results come from Kalshi' });
       const lines = bets.lines.map((l, j) => (j === i ? { ...l, result: result === 'none' ? null : result } : l));
       return json(res, 200, saveBets(lines));
     }
+    // The sheet's text box: replaces your typed lines, and keeps picked bets and Kalshi's.
     readJsonBody(req)
-      .then((b) => json(res, 200, saveBets(b.lines)))
+      .then((b) => {
+        const structured = (l) => l.gameId || l.source === 'kalshi';
+        return json(res, 200, saveBets([...bets.lines.filter(structured), ...cleanBets(b.lines).filter((l) => !structured(l))]));
+      })
       .catch((err) => json(res, 400, { error: err.message }));
     return;
   }
