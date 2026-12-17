@@ -180,7 +180,7 @@
   function connect() {
     const es = new EventSource('/stream');
     const off = document.getElementById('offline');
-    es.addEventListener('board', (e) => { off.hidden = true; message = JSON.parse(e.data).message; render(); });
+    es.addEventListener('board', (e) => { off.hidden = true; const b = JSON.parse(e.data); message = 'showing' in b ? b.showing : b.message; render(); });
     es.onerror = () => { off.hidden = false; };
   }
 

@@ -8,7 +8,8 @@ const { fetchRoster, matchesOf, normalizeField, fetchTeams, fetchScoreboard, fet
 const { DelayBuffer, diffGame } = require('./lib/delay');
 const { Momentum } = require('./lib/momentum');
 const momentum = new Momentum();
-const { fetchNhlScores, NhlOverlay } = require('./lib/nhl');
+const { fetchNhlScores, NhlOverlay, espnAbbr } = require('./lib/nhl');
+const { fetchNhlGames, fetchPlayByPlay, NhlBoardFeed, stillThere, goalFlash, penaltyFlash, periodFlash, finalFlash } = require('./lib/nhlboard');
 const nhlOverlay = new NhlOverlay();
 const { fetchSummary, fetchGamelog, fetchStandings, pickStats } = require('./lib/stats');
 const { pickScoring, pickStars, pickBox, pickStandings, pickLastFive, pickMatchup, pickForm, pickLeaders, pickPeople, pickDrives } = require('./lib/summary');
@@ -938,9 +939,111 @@ const board = (() => {
   try { return { message: null, recent: [], ...JSON.parse(fs.readFileSync(BOARD_FILE, 'utf8')) }; } catch { return { message: null, recent: [] }; }
 })();
 
+// Flashes (hockey goals, penalties, period and final summaries) cover the board for a while, then
+// it goes back to your message or the clock. Short ones (goal, penalty) take turns; a summary
+// stays up (pages taking turns) until the next period starts, a short flash interrupts it, then it resumes.
+const flashes = { queue: [], current: null, sticky: null, pending: [], key: '' };
+
+function addFlash(f) {
+  const now = Date.now();
+  if (f.hold) flashes.sticky = { ...f, start: now, until: now + f.hold * 1000 };
+  else flashes.queue.push(f);
+  flashes.queue = flashes.queue.slice(-6); // a pile-up never runs minutes behind
+  boardFlashTick();
+}
+
+// What the board shows right now: { text, align, kind } or null for the clock.
+function boardShowing(now = Date.now()) {
+  const f = flashes.current || flashes.sticky;
+  if (f) {
+    const page = f.pages.length > 1 ? Math.floor((now - f.start) / (f.seconds * 1000)) % f.pages.length : 0;
+    return { text: f.pages[page], align: 'center', kind: f.kind };
+  }
+  return board.message ? { text: board.message.text, align: board.message.align, kind: 'message' } : null;
+}
+
+function boardFlashTick() {
+  const now = Date.now();
+  // Flashes held for the hockey delay come due. A goal taken back on review never shows.
+  const due = flashes.pending.filter((p) => p.releaseAt <= now);
+  if (due.length) {
+    flashes.pending = flashes.pending.filter((p) => p.releaseAt > now);
+    for (const p of due) {
+      const pbp = nhlBoard.pbp.get(p.gameId);
+      if ((p.flash.kind === 'goal' || p.flash.kind === 'penalty') && !stillThere(pbp, p.flash.eventId)) continue;
+      if (p.flash.kind === 'period-start') { if (flashes.sticky && flashes.sticky.kind === 'period') flashes.sticky = null; continue; }
+      console.log('board flash:', p.flash.kind, p.flash.pages[0].split('\n').filter(Boolean).slice(0, 2).join(' / '));
+      if (p.flash.hold) flashes.sticky = { ...p.flash, start: now, until: now + p.flash.hold * 1000 };
+      else flashes.queue.push(p.flash);
+    }
+  }
+  if (flashes.current && now >= flashes.current.end) flashes.current = null;
+  if (!flashes.current && flashes.queue.length) { const f = flashes.queue.shift(); flashes.current = { ...f, start: now, end: now + f.seconds * f.pages.length * 1000 }; }
+  if (flashes.sticky && now >= flashes.sticky.until) flashes.sticky = null;
+  const show = boardShowing(now);
+  const key = show ? `${show.kind}|${show.text}` : '';
+  if (key !== flashes.key) { flashes.key = key; broadcast('board', boardState()); }
+}
+
 function boardState() {
   const m = board.message;
-  return { message: m ? { ...m, ...boardLayout(m.text, m.align) } : null, recent: board.recent };
+  const show = boardShowing();
+  return {
+    message: m ? { ...m, ...boardLayout(m.text, m.align) } : null,
+    showing: show ? { ...show, ...boardLayout(show.text, show.align) } : null,
+    recent: board.recent,
+    hockey: { enabled: config.boardFlashes !== false, games: [...nhlBoard.following.values()], lastRead: nhlBoard.lastRead, lastError: nhlBoard.lastError, waiting: flashes.pending.length },
+  };
+}
+
+// ---- hockey flashes from the NHL play-by-play --------------------------------
+// Your NHL teams' games (config.teams), read every 5 s while live and held for the hockey delay,
+// so a goal flashes with your TV, not ahead of it. config.boardFlashes = false turns it off.
+const nhlBoard = { feed: new NhlBoardFeed(), pbp: new Map(), ids: new Map(), idsAt: 0, following: new Map(), lastRead: null, lastError: null };
+
+async function nhlBoardPoll() {
+  if (config.boardFlashes === false) return;
+  const mine = config.teams.filter((t) => t.league === 'nhl').map((t) => t.abbr);
+  const recent = (g) => g.state === 'in' || (g.state === 'post' && Date.now() - (finalAt.get(g.id) || 0) < 30 * 60000);
+  const games = Object.values(live.games || {}).filter((g) => g.league === 'nhl' && g.away && g.home && recent(g) && (mine.includes(g.away.abbr) || mine.includes(g.home.abbr)));
+  nhlBoard.following = new Map();
+  if (!games.length) return;
+  const keyOf = (g) => `${g.away.abbr}@${g.home.abbr}`;
+  if (games.some((g) => !nhlBoard.ids.has(keyOf(g))) && Date.now() - nhlBoard.idsAt > 30000) {
+    nhlBoard.idsAt = Date.now();
+    for (const g of await fetchNhlGames()) nhlBoard.ids.set(`${espnAbbr(g.away)}@${espnAbbr(g.home)}`, g.id);
+  }
+  for (const g of games) {
+    const id = nhlBoard.ids.get(keyOf(g));
+    if (!id) continue;
+    nhlBoard.following.set(id, keyOf(g));
+    const pbp = await fetchPlayByPlay(id);
+    nhlBoard.pbp.set(id, pbp);
+    if (nhlBoard.pbp.size > 10) nhlBoard.pbp.delete(nhlBoard.pbp.keys().next().value);
+    const releaseAt = Date.now() + delayFor('hockey') * 1000;
+    for (const flash of nhlBoard.feed.update(pbp)) flashes.pending.push({ releaseAt, gameId: id, flash });
+  }
+  nhlBoard.lastRead = new Date().toISOString();
+  nhlBoard.lastError = null;
+}
+
+function nhlBoardLoop() {
+  nhlBoardPoll().catch((err) => {
+    if (!nhlBoard.lastError) console.error('board nhl feed:', err.message);
+    nhlBoard.lastError = `${new Date().toISOString()} ${err.message}`;
+  }).finally(() => setTimeout(nhlBoardLoop, 5000));
+}
+
+// Test flashes from a sample game (test/fixtures/nhl-pbp.json): POST /api/board/test?kind=goal|penalty|period|final
+function testFlash(kind) {
+  const pbp = JSON.parse(fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'nhl-pbp.json'), 'utf8'));
+  const roster = new Map((pbp.rosterSpots || []).map((r) => [r.playerId, { last: r.lastName.default }]));
+  const find = (type, n = 0) => pbp.plays.filter((p) => p.typeDescKey === type)[n];
+  if (kind === 'goal') return goalFlash(pbp, find('goal'), roster);
+  if (kind === 'penalty') return penaltyFlash(pbp, find('penalty'), roster);
+  if (kind === 'period') return { ...periodFlash(pbp, find('period-end'), roster), hold: 60 };
+  if (kind === 'final') return { ...finalFlash(pbp, find('game-end'), roster), hold: 60 };
+  return null;
 }
 
 function saveBoard() {
@@ -951,6 +1054,8 @@ function saveBoard() {
 // text: the message ('' clears it). minutes: how long to keep it up (0 or missing = until changed).
 function setBoard(text, minutes, align) {
   text = String(text || '').slice(0, 400).trim();
+  // Your own message (or Back to clock) clears any hockey summary that is up.
+  flashes.sticky = null; flashes.current = null; flashes.queue = [];
   if (!text) { board.message = null; saveBoard(); return boardState(); }
   const mins = Math.max(0, Math.min(7 * 24 * 60, Number(minutes) || 0));
   board.message = { text, align: align === 'left' ? 'left' : 'center', at: new Date().toISOString(), until: mins ? new Date(Date.now() + mins * 60000).toISOString() : null };
@@ -964,7 +1069,7 @@ function boardExpiry() {
 }
 
 function tick() {
-  try { boardExpiry(); } catch (err) { console.error('board expiry:', err.message); }
+  try { boardExpiry(); boardFlashTick(); } catch (err) { console.error('board:', err.message); }
   try { tickInner(); } catch (err) { console.error('tick failed:', err.stack || err.message); }
 }
 
@@ -1524,6 +1629,12 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/api/board' && req.method === 'POST') {
     return json(res, 200, setBoard(url.searchParams.get('text'), url.searchParams.get('minutes'), url.searchParams.get('align')));
   }
+  if (url.pathname === '/api/board/test' && req.method === 'POST') {
+    const f = testFlash(String(url.searchParams.get('kind') || '').toLowerCase());
+    if (!f) return json(res, 400, { error: 'kind must be goal, penalty, period or final' });
+    addFlash(f);
+    return json(res, 200, boardState());
+  }
   if (url.pathname === '/api/board' && req.method === 'DELETE') return json(res, 200, setBoard(''));
   if (url.pathname === '/api/board') return json(res, 200, boardState());
   // Betting sheet: GET it, POST {lines: ["Bills -3.5", ...]} to replace it, POST ?line=0&result=won|lost|push|none
@@ -1628,4 +1739,5 @@ try { ensureFavorites(); } catch (err) { console.error('favorite slots:', err.me
 server.listen(port, () => {
   console.log(`Game Day running on port ${port}, delay ${config.delaySeconds}s${currentStream() ? ` on ${currentStream()}` : ''}${Object.keys(sportOffsets()).length ? ` (by sport: ${JSON.stringify(sportOffsets())})` : ''}, following ${config.teams.map((t) => t.name).join(', ')}`);
   pollLoop();
+  nhlBoardLoop();
 });
