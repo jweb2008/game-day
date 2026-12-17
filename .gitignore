@@ -3,3 +3,5 @@ node_modules/
 media/
 update-log.json
 board.json
+bets.json
+kalshi-key.pem

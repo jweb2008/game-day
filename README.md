@@ -44,6 +44,7 @@ bash /opt/game-day/update.sh
 | `POST /api/featured?team=KC` | Game picker: which followed team the screens show; `team=auto` for live first |
 | `POST /api/takeover?type=touchdown&team=KC` | Show a takeover now. Types: touchdown, fieldgoal, safety, twopoint, goal, win, third, defense, anthem, clear |
 | `POST /api/doorbell` | Doorbell: Game Day fetches Home Assistant's snapshot (`http://<homeAssistant.url>/local/doorbell.jpg`, or `?image=<url>`; `?image=none` for no picture) and every screen shows a "Front door" card with it for 30 seconds, over the game, with a chime on screens that have sound. The projector skips it (`?doorbell=1` to show it there), any screen can skip it with `?doorbell=0`, and `"doorbell": {"enabled": false}` in `config.local.json` turns it off. `GET /api/doorbell` shows the last ring and any picture error |
+| Bet tracker (status page) | **Kalshi**: paste your API Key ID and pick the private key file (kalshi.com, Account, API Keys); open positions and anything settled in the last 36 hours show up by themselves, refreshed every minute. Read only, never trades; the key is kept in `kalshi-key.pem` (mode 600, not in git). **DraftKings or any book**: pick league, date, game, bet type (moneyline, spread, total, prop), side, line, odds and stake; moneyline, spread and total bets grade themselves won, lost or push when the game goes final, props are marked by hand. Pasted text or an uploaded .xlsx/.csv still works under "Other ways". Bets scroll after the games tagged KALSHI, DK, FD, MGM or BET, with the game's score beside them. `GET/DELETE /api/bets`, `POST /api/bets/add` (one picked bet), `POST /api/bets/remove?line=N`, `POST /api/bets?line=N&result=won`, `GET/POST/DELETE /api/kalshi`; saved in `bets.json`. `?bets=0` on a screen hides them |
 | `GET /api/media`, `PUT`/`DELETE /api/media/KC-touchdown.mp4` | Sounds and videos for takeovers (the status page has an upload form) |
 
 ## Home Assistant
@@ -73,7 +74,7 @@ Per-house overrides go in `config.local.json` next to `config.json` (not tracked
 ## Ticker
 
 The bottom ticker scrolls every game in the leagues of your teams, plus the leagues in
-`tickerLeagues` in `config.json` (NBA by default; add more by ESPN key, like `"mlb"` or `"wnba"`).
+`tickerLeagues` in `config.json` (NBA and PWHL by default; add more by ESPN key, like `"mlb"` or `"wnba"`).
 Ticker-only leagues are read every 15 seconds. With more than one league on it, each game carries a
 small league tag. Baseball scores scroll without an alert. Basketball alerts only for the moments
 that change a game (`lib/momentum.js`, tests in `test/`): a scoring run (outscoring the other team
@@ -160,6 +161,19 @@ fires once, even when ESPN catches up later. A goal the NHL feed shows and then 
 comes off after three reads. Scorer, clock, stats and finals still come from ESPN. The status page
 JSON (/api/status) shows `nhlFeed` with the last error and the last goal the NHL feed had before ESPN.
 Turn it off with `"nhlFeed": false` in config.local.json.
+
+## PWHL (Boston Fleet)
+
+ESPN's free feed has no PWHL. `lib/pwhl.js` reads the league's own live feed (HockeyTech, the one
+thepwhl.com uses, with the public key from its pages; `"pwhl": {"key": "..."}` in config.local.json
+if it ever changes) and hands the games over in ESPN's shape, so the Fleet works like your other
+teams: slots, screens, the goal takeover, lights, and the ticker. PWHL games have the score, period,
+clock, records and the next games, but no box score, leaders, standings or scorer card, since those
+come from ESPN. The calendar lists PWHL games too.
+
+The Fleet and the Bruins are both BOS, so the Fleet's entry in `config.json` has `"key": "FLEET"`:
+its slot, follow switch and events go by FLEET, and its side of a game is still BOS. Media files keep
+the league (`pwhl_BOS-goal.mp3`), so Fleet sounds never play for the Bruins.
 
 `tools/feedrace.js` times the two feeds against each other during a game without touching the app.
 
