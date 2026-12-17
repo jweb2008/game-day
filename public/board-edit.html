@@ -55,6 +55,11 @@
   <span id="status"></span>
 </div>
 
+<h2>Hockey flashes</h2>
+<p class="note" style="margin:0 0 6px">During your NHL team's games the board flashes goals and penalties (both teams), a summary at the end of each period, and the final, all on your TV delay. Try one:</p>
+<div class="row" id="tests"></div>
+<p class="note" id="hockey"></p>
+
 <h2>Quick messages</h2>
 <div class="list" id="quick"></div>
 <h2>Recent</h2>
@@ -128,7 +133,17 @@
   function update(state) {
     list($('recent'), state.recent || []);
     const m = state.message;
+    const h = state.hockey;
+    if (h) $('hockey').textContent = !h.enabled ? 'Hockey flashes are off (boardFlashes: false).' : h.games.length ? `Following ${h.games.join(', ')}${h.lastError ? ` · last error: ${h.lastError}` : ''}` : 'No NHL game of yours on right now.';
+    if (state.showing && state.showing.kind !== 'message') { $('now').textContent = `Showing now: a hockey ${state.showing.kind} flash.`; return; }
     $('now').textContent = m ? `Showing now: "${m.text.replace(/\n/g, ' / ')}"${m.until ? ` until ${new Date(m.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}.` : 'Showing now: the clock.';
+  }
+
+  for (const k of ['goal', 'penalty', 'period', 'final']) {
+    const b = document.createElement('button');
+    b.textContent = k[0].toUpperCase() + k.slice(1);
+    b.onclick = () => post('POST', '/test?kind=' + k);
+    $('tests').appendChild(b);
   }
 
   $('send').onclick = () => {

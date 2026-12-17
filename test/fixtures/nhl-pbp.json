@@ -1,0 +1,27 @@
+{
+  "id": 2026020999,
+  "gameState": "LIVE",
+  "awayTeam": { "id": 10, "abbrev": "TOR", "commonName": { "default": "Maple Leafs" }, "score": 2, "sog": 25 },
+  "homeTeam": { "id": 6, "abbrev": "BOS", "commonName": { "default": "Bruins" }, "score": 3, "sog": 31 },
+  "rosterSpots": [
+    { "teamId": 6, "playerId": 1, "firstName": { "default": "David" }, "lastName": { "default": "Pastrňák" }, "sweaterNumber": 88 },
+    { "teamId": 6, "playerId": 2, "firstName": { "default": "Charlie" }, "lastName": { "default": "McAvoy" }, "sweaterNumber": 73 },
+    { "teamId": 6, "playerId": 3, "firstName": { "default": "Pavel" }, "lastName": { "default": "Zacha" }, "sweaterNumber": 18 },
+    { "teamId": 10, "playerId": 4, "firstName": { "default": "Auston" }, "lastName": { "default": "Matthews" }, "sweaterNumber": 34 },
+    { "teamId": 10, "playerId": 5, "firstName": { "default": "Morgan" }, "lastName": { "default": "Rielly" }, "sweaterNumber": 44 }
+  ],
+  "plays": [
+    { "eventId": 101, "periodDescriptor": { "number": 1, "periodType": "REG" }, "timeInPeriod": "03:10", "situationCode": "1551", "typeDescKey": "shot-on-goal", "details": { "eventOwnerTeamId": 6 } },
+    { "eventId": 102, "periodDescriptor": { "number": 1, "periodType": "REG" }, "timeInPeriod": "05:23", "situationCode": "1551", "typeDescKey": "penalty", "details": { "eventOwnerTeamId": 10, "typeCode": "MIN", "descKey": "high-sticking", "duration": 2, "committedByPlayerId": 5 } },
+    { "eventId": 103, "periodDescriptor": { "number": 1, "periodType": "REG" }, "timeInPeriod": "06:41", "situationCode": "1451", "typeDescKey": "goal", "details": { "eventOwnerTeamId": 6, "scoringPlayerId": 1, "scoringPlayerTotal": 18, "assist1PlayerId": 2, "assist2PlayerId": 3, "awayScore": 0, "homeScore": 1 } },
+    { "eventId": 104, "periodDescriptor": { "number": 1, "periodType": "REG" }, "timeInPeriod": "14:02", "situationCode": "1551", "typeDescKey": "goal", "details": { "eventOwnerTeamId": 10, "scoringPlayerId": 4, "scoringPlayerTotal": 21, "assist1PlayerId": 5, "awayScore": 1, "homeScore": 1 } },
+    { "eventId": 105, "periodDescriptor": { "number": 1, "periodType": "REG" }, "timeInPeriod": "20:00", "typeDescKey": "period-end", "details": {} },
+    { "eventId": 106, "periodDescriptor": { "number": 2, "periodType": "REG" }, "timeInPeriod": "08:15", "situationCode": "1551", "typeDescKey": "penalty", "details": { "eventOwnerTeamId": 6, "typeCode": "MIN", "descKey": "tripping", "duration": 2, "committedByPlayerId": 2 } },
+    { "eventId": 107, "periodDescriptor": { "number": 2, "periodType": "REG" }, "timeInPeriod": "11:30", "situationCode": "1551", "typeDescKey": "goal", "details": { "eventOwnerTeamId": 6, "scoringPlayerId": 3, "scoringPlayerTotal": 7, "awayScore": 1, "homeScore": 2 } },
+    { "eventId": 108, "periodDescriptor": { "number": 2, "periodType": "REG" }, "timeInPeriod": "20:00", "typeDescKey": "period-end", "details": {} },
+    { "eventId": 109, "periodDescriptor": { "number": 3, "periodType": "REG" }, "timeInPeriod": "10:00", "situationCode": "1551", "typeDescKey": "goal", "details": { "eventOwnerTeamId": 10, "scoringPlayerId": 4, "scoringPlayerTotal": 22, "awayScore": 2, "homeScore": 2 } },
+    { "eventId": 110, "periodDescriptor": { "number": 3, "periodType": "REG" }, "timeInPeriod": "19:12", "situationCode": "0651", "typeDescKey": "goal", "details": { "eventOwnerTeamId": 6, "scoringPlayerId": 1, "scoringPlayerTotal": 19, "assist1PlayerId": 2, "awayScore": 2, "homeScore": 3 } },
+    { "eventId": 111, "periodDescriptor": { "number": 3, "periodType": "REG" }, "timeInPeriod": "20:00", "typeDescKey": "period-end", "details": {} },
+    { "eventId": 112, "periodDescriptor": { "number": 3, "periodType": "REG" }, "timeInPeriod": "20:00", "typeDescKey": "game-end", "details": {} }
+  ]
+}

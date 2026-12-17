@@ -15,7 +15,8 @@
   // One cell per tile: a single character, or a color name.
   function cells(text) {
     const out = [];
-    const s = String(text || '');
+    // Accents off (Pastrňák -> PASTRNAK): the flaps only have plain letters.
+    const s = String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     for (let i = 0; i < s.length; i++) {
       if (s[i] === '{') {
         const end = s.indexOf('}', i);
@@ -33,6 +34,8 @@
 
   // Word-wraps one paragraph (an array of cells) into lines no wider than the board.
   function wrap(row) {
+    // A line that fits keeps its spacing as typed (lined-up tables); only long lines are re-wrapped.
+    if (row.length <= COLS) { while (row.length && row[row.length - 1] === ' ') row = row.slice(0, -1); return [row]; }
     const words = [];
     let word = [];
     for (const c of row) {
