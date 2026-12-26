@@ -14,6 +14,7 @@ const nhlOverlay = new NhlOverlay();
 const { fetchSummary, fetchGamelog, fetchStandings, pickStats } = require('./lib/stats');
 const { pickScoring, pickStars, pickBox, pickStandings, pickLastFive, pickMatchup, pickForm, pickLeaders, pickPeople, pickDrives } = require('./lib/summary');
 const preview = require('./lib/preview');
+const espnPreview = require('./lib/preview-espn');
 const { LEAGUES, SPORTS, league: leagueInfo } = require('./lib/leagues');
 const { cleanPick, describe: describePick, grade: gradePick } = require('./lib/bets');
 const { Kalshi } = require('./lib/kalshi');
@@ -105,7 +106,7 @@ function fillTeam(t, dir) {
 // A team's next games after a given one, with each opponent's record (from the standings when we
 // have them). Schedules are kept 6 hours.
 const fullSchedCache = new Map(); // league:abbr -> { t, games }
-async function upcomingFor(lg, abbr, after, count, standingRows) {
+async function seasonGames(lg, abbr) {
   const key = `${lg.league}:${abbr}`;
   let c = fullSchedCache.get(key);
   if (!c || Date.now() - c.t > 6 * 3600 * 1000) {
@@ -118,9 +119,13 @@ async function upcomingFor(lg, abbr, after, count, standingRows) {
     }
     fullSchedCache.set(key, c);
   }
+  return c.games;
+}
+async function upcomingFor(lg, abbr, after, count, standingRows) {
+  const games = await seasonGames(lg, abbr);
   const from = Date.parse(after.start || 0);
   const rec = (a) => ((standingRows || []).find((r) => r.abbr === a) || {}).record || null;
-  return c.games
+  return games
     .filter((g) => g.id !== after.id && Date.parse(g.start) > from && g.state !== 'post')
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
     .slice(0, count)
@@ -486,6 +491,7 @@ function readSummary(summary, game) {
     matchup: pickMatchup(summary),
     box: pickBox(summary, sportPath),
     injuries: preview.pickInjuries(summary),
+    records: game.state === 'pre' ? espnPreview.pickRecords(summary) : null,
     drives: /football|nfl|cfl|ufl/.test(game.league) ? pickDrives(summary, people) : null,
     scoring: pickScoring(summary, game, people, sportPath),
   };
@@ -594,9 +600,40 @@ async function nhlPreview(game) {
   if (nhlPreviewCache.size > 60) nhlPreviewCache.delete(nhlPreviewCache.keys().next().value);
   return c;
 }
-async function addPreview(game, injuries) {
+// NBA and NFL: ESPN's depth charts, injury list, team stats and season numbers. Each answer is kept
+// for its own while; a failed read keeps the last good one and tries again in 5 minutes.
+const previewParts = new Map(); // what -> { until, v }
+async function previewPart(what, minutes, read) {
+  let c = previewParts.get(what);
+  if (c && Date.now() < c.until) return c.v;
+  try { c = { until: Date.now() + minutes * 60000, v: await read() }; }
+  catch (err) { console.error(`preview ${what} error:`, err.message); c = { until: Date.now() + 5 * 60000, v: c ? c.v : null }; }
+  previewParts.delete(what);
+  previewParts.set(what, c);
+  if (previewParts.size > 400) previewParts.delete(previewParts.keys().next().value);
+  return c.v;
+}
+async function espnPreviewParts(game, records) {
+  const lg = game.league, sport = sportOf(lg), depth = {}, rosters = {}, schedules = {}, players = {};
+  const both = [game.away, game.home].map((t) => t.abbr);
+  const [stats, injuries] = await Promise.all([
+    previewPart(`${lg} team stats`, 60, () => espnPreview.fetchTeamStats(sport, lg)),
+    previewPart(`${lg} injuries`, 10, () => espnPreview.fetchInjuries(sport, lg)),
+    ...both.map(async (abbr) => {
+      depth[abbr] = await previewPart(`${lg} ${abbr} depth chart`, 10, () => espnPreview.fetchDepth(sport, lg, abbr));
+      rosters[abbr] = await rosterOf(game, abbr);
+      schedules[abbr] = await seasonGames({ sport, league: lg }, abbr);
+      const ids = espnPreview.playersToRead(espnPreview.pickStarters(depth[abbr], lg));
+      await Promise.all(ids.map(async (id) => { players[id] = await previewPart(`${lg} player ${id}`, 180, () => espnPreview.fetchPlayer(sport, lg, id)); }));
+    }),
+  ]);
+  return { stats, injuries, depth, rosters, schedules, players, records: records || {}, standings: game.standings };
+}
+async function addPreview(game, injuries, records) {
   if (!game.away || !game.home) return;
-  const p = preview.buildPreview(game, game.league === 'nhl' && config.nhlFeed !== false ? await nhlPreview(game) : {}, injuries);
+  const p = espnPreview.covers(game.league)
+    ? espnPreview.buildEspnPreview(game, await espnPreviewParts(game, records), injuries)
+    : preview.buildPreview(game, game.league === 'nhl' && config.nhlFeed !== false ? await nhlPreview(game) : {}, injuries);
   // A number typed on the status page leads; the automatic facts follow it.
   for (const [abbr, note] of Object.entries((config.previewNotes || {})[game.id] || {})) if (p.teams[abbr]) p.teams[abbr].facts.unshift(note);
   game.preview = p;
@@ -633,7 +670,7 @@ async function addStats(games) {
       game.form = extra.form; game.leaders = extra.leaders; game.matchup = extra.matchup;
       game.spotlight = await spotlight(game, extra.leaders);
       game.standings = await standingsFor(game.league);
-      await addPreview(game, extra.injuries);
+      await addPreview(game, extra.injuries, extra.records);
     }
     if (game.state !== 'pre' && extra.box && Object.keys(extra.box).length) game.box = extra.box;
     if (game.state !== 'pre' && extra.scoring && extra.scoring.length) game.scoring = extra.scoring;
