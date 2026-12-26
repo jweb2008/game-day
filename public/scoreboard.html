@@ -334,6 +334,7 @@
   /* Hockey box score on the team screens */
   .bx { margin: 2.4vmin 5vmin 0; color: #f5f3ee; display: flex; flex-direction: column; }
   .bx-row { display: grid; grid-template-columns: 1fr repeat(5, 10.5vmin); column-gap: .6vmin; align-items: baseline; font-size: 4.6vmin; padding: 1vmin 0; border-bottom: .25vmin solid rgba(255,255,255,.07); }
+  .bx.four .bx-row { grid-template-columns: 1fr repeat(3, 10.5vmin) 14vmin; }
   .bx-row span { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bx-row span small { display: inline-block; width: 6.5vmin; color: var(--muted); font-weight: 500; font-size: 3.6vmin; }
   .bx-row b { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -412,6 +413,16 @@
   .nw-ln-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2vmin;font-size:5vmin;font-weight:800;line-height:1.1;padding-bottom:.9vmin;border-bottom:.25vmin solid rgba(255,255,255,.1)}
   .nw-ln-row.two{grid-template-columns:repeat(2,minmax(0,1fr))}
   .nw-ln-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nw-ln-row .long{font-size:4.1vmin;letter-spacing:-.01em}
+  .nw-ln.fb{gap:.8vmin}.nw-ln.fb h5{display:flex;justify-content:space-between}.nw-ln.fb .nw-ln-row{padding-bottom:.6vmin;font-size:4.8vmin}.nw-ln.fb .nw-ln-row .long{font-size:4.1vmin}
+  .nw-q{color:#ffd166}.nw h5 em,.nw-five .hd em{font-style:normal;letter-spacing:0;text-transform:none;color:#ffd166}
+  /* projected starting five */
+  .nw-five{display:flex;flex-direction:column}
+  .nw-five-r{display:grid;grid-template-columns:8vmin minmax(0,1fr) 13vmin 12vmin 12vmin;align-items:center;gap:1.4vmin;padding:1.3vmin 0;border-bottom:.3vmin solid rgba(255,255,255,.1);font-size:6vmin;font-weight:600;color:#cfd6e2;font-variant-numeric:tabular-nums}
+  .nw-five-r span{text-align:right}.nw-five-r .p{text-align:left;font-size:4.8vmin;color:var(--muted)}
+  .nw-five-r b{font-size:7vmin;font-weight:800;line-height:1;color:#f5f3ee;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nw-five-r b.long{font-size:5vmin}.nw-five-r b.nw-q{color:#ffd166}
+  .nw-five-r b small{font-size:4vmin;font-weight:600;color:#cfd6e2;margin-left:1.4vmin}.nw-five-r .pts{font-weight:800;color:#f5f3ee}
+  .nw-five-r.hd{padding:0;font-size:3.8vmin;color:var(--muted)}.nw-five-r.hd .pts{font-weight:600;color:var(--muted)}.nw-five-r.hd em{grid-column:1/3}
+  .nw-ln.fb .nw-ln-row small{min-width:0;margin-right:1.2vmin}
   .nw-ln-row small{display:inline-block;min-width:5.4vmin;font-size:3.8vmin;font-weight:600;color:#cfd6e2}
 
   /* Next 5 and the postgame panels */
@@ -1071,23 +1082,52 @@
     if (!me) return [];
     const opp = t === g.home ? g.away : g.home;
     const wrap = (title, body) => `<div class="nw"><h4>${tag ? `${esc(t.abbr)} · ` : ''}${title}</h4>${body}</div>`;
-    return [goaliePanel(me.goalie, ((opp && pv.teams[opp.abbr]) || {}).goalie, wrap), linesPanel(me.lines, wrap), numberPanel(me.facts, wrap),
-      injuryPanel(me, wrap), last10Panel(me.last10, pv.lastMeeting, wrap), ranksPanel(me.ranks, wrap)];
+    const them = (opp && pv.teams[opp.abbr]) || {};
+    return [goaliePanel(me.goalie, them.goalie, wrap) || duelPanel(me.duel, them.duel, wrap), linesPanel(me.lines, wrap) || fivePanel(me.five, wrap) || startersPanel(me.starters, wrap),
+      numberPanel(me.facts, wrap), injuryPanel(me, wrap), last10Panel(me.last10, pv, wrap), ranksPanel(me.ranks, wrap, (g.league || '').toUpperCase())];
   }
   function goaliePanel(gk, other, wrap) {
     if (!gk) return '';
-    const disc = `<div class="nw-disc">${esc(gk.num ?? '')}</div>`;
-    const pic = gk.headshot ? `<img src="${esc(gk.headshot)}" alt="" onerror="this.outerHTML='${esc(disc)}'">` : disc;
     const save = (v) => v.toFixed(3).replace(/^0/, '');
     // Label, field, how to show it, and which way is better.
     const rows = [['Save %', 'sv', save, 1], ['Goals against', 'gaa', (v) => v.toFixed(2), -1], ['Shutouts', 'so', String, 1]].filter(([, k]) => Number.isFinite(gk[k])).map(([label, k, show, dir]) => {
       const o = other && Number.isFinite(other[k]) ? other[k] : null;
-      return `<div class="nw-gl-r${o != null && (gk[k] - o) * dir > 0 ? ' edge' : ''}"><span class="l">${label}</span><span class="v">${show(gk[k])}</span><span class="o">${o != null ? show(o) : ''}</span></div>`;
-    }).join('');
-    const head = rows && other ? `<div class="nw-gl-r hd"><span></span><span class="v">${esc(gk.last)}</span><span class="o">${esc(other.last)}</span></div>` : '';
+      return { label, value: show(gk[k]), theirs: o != null ? show(o) : '', edge: o != null && (gk[k] - o) * dir > 0 };
+    });
     const sub = [gk.num != null ? `#${gk.num}` : '', gk.gp ? `${gk.record} in ${gk.gp} game${gk.gp === 1 ? '' : 's'}` : 'No games yet this season'].filter(Boolean).join(' · ');
-    return wrap(gk.confirmed ? 'Starting in net' : 'Expected in net', `<div class="nw-gl-top">${pic}<div><b>${esc(gk.last)}</b><span>${esc(sub)}</span></div></div>` +
-      `${rows ? `<div>${head}${rows}</div>` : ''}${gk.note ? `<div class="nw-note">${esc(gk.note)}</div>` : ''}`);
+    return wrap(gk.confirmed ? 'Starting in net' : 'Expected in net', headToHead(gk, other, sub, rows, gk.note));
+  }
+  // One player's numbers against the other team's, the better one in green.
+  function headToHead(p, other, sub, rows, note) {
+    const disc = `<div class="nw-disc">${esc(p.num ?? '')}</div>`;
+    const pic = p.headshot ? `<img src="${esc(p.headshot)}" alt="" onerror="this.outerHTML='${esc(disc)}'">` : disc;
+    const body = rows.map((r) => `<div class="nw-gl-r${r.edge ? ' edge' : ''}"><span class="l">${esc(r.label)}</span><span class="v">${esc(r.value)}</span><span class="o">${esc(r.theirs)}</span></div>`).join('');
+    const head = body && other ? `<div class="nw-gl-r hd"><span></span><span class="v">${esc(p.last)}</span><span class="o">${esc(other.last)}</span></div>` : '';
+    return `<div class="nw-gl-top">${pic}<div><b>${esc(p.last)}</b><span>${esc(sub)}</span></div></div>` +
+      `${body ? `<div>${head}${body}</div>` : ''}${note ? `<div class="nw-note">${esc(note)}</div>` : ''}`;
+  }
+  // Basketball's top scorers, football's quarterbacks.
+  function duelPanel(me, other, wrap) {
+    if (!me) return '';
+    const rows = me.rows.map((r) => {
+      const o = other && other.rows.find((x) => x.label === r.label);
+      return { label: r.label, value: r.value, theirs: o ? o.value : '', edge: !!o && r.n > o.n };
+    });
+    return wrap(esc(me.title), headToHead(me, other, me.sub, rows));
+  }
+  function fivePanel(five, wrap) {
+    if (!five) return '';
+    const v = (n) => (n == null ? '' : n.toFixed(1));
+    const cls = (p) => [p.name.length > 10 ? 'long' : '', p.doubt ? 'nw-q' : ''].filter(Boolean).join(' ');
+    return wrap('Projected starting five', `<div class="nw-five"><div class="nw-five-r hd"><em>${five.some((p) => p.doubt) ? 'Yellow: questionable' : ''}</em><span class="pts">PTS</span><span>REB</span><span>AST</span></div>` +
+      five.map((p) => `<div class="nw-five-r"><span class="p">${esc(p.pos)}</span><b class="${cls(p)}">${esc(p.name)}<small>${esc(p.num ?? '')}</small></b><span class="pts">${v(p.pts)}</span><span>${v(p.reb)}</span><span>${v(p.ast)}</span></div>`).join('') + '</div>');
+  }
+  function startersPanel(st, wrap) {
+    if (!st) return '';
+    const cls = (p) => [p.name.length > 9 ? 'long' : '', p.doubt ? 'nw-q' : ''].filter(Boolean).join(' ');
+    const rows = (l) => l.map((_, i) => i).filter((i) => i % 3 === 0).map((i) => `<div class="nw-ln-row">${l.slice(i, i + 3).map((p) => `<span class="${cls(p)}"><small>${esc(p.pos)}</small>${esc(p.name)}</span>`).join('')}</div>`).join('');
+    const key = [...st.offense, ...st.defense].some((p) => p.doubt) ? '<em>Yellow: questionable</em>' : '';
+    return wrap('Projected starters', `<div class="nw-ln fb"><h5>Offense${key}</h5>${rows(st.offense)}${st.defense.length ? `<h5>Defense</h5>${rows(st.defense)}` : ''}</div>`);
   }
   function linesPanel(ln, wrap) {
     if (!ln) return '';
@@ -1104,21 +1144,22 @@
     const inj = me.injuries;
     if (!inj || (!inj.length && !me.injuriesFull)) return '';
     // ESPN lists only some of a team's injuries, so the count shows only when the list is complete.
-    const head = me.injuriesFull ? `<div class="nw-in-h"><b>${inj.length}</b><span>${inj.length === 1 ? 'player' : 'players'} sidelined</span></div>` : '';
+    const head = me.injuriesFull ? `<div class="nw-in-h"><b>${inj.length}</b><span>${inj.length === 1 ? 'player' : 'players'} ${inj.every((x) => /^(out|ir)$/i.test(x.status)) ? 'sidelined' : 'listed'}</span></div>` : '';
     return wrap('Injury report', `${head}<div class="nw-in${inj.length < 5 ? ' roomy' : ''}">${inj.map((x) => `<div class="nw-in-r"><b>${esc(x.name)}<em>${esc([x.pos, x.why].filter(Boolean).join(' · '))}</em></b><span class="s${/^(out|ir)$/i.test(x.status) ? '' : ' d'}">${esc(x.status)}</span></div>`).join('')}</div>`);
   }
-  function last10Panel(l10, met, wrap) {
+  function last10Panel(l10, { lastMeeting: met, firstMeeting }, wrap) {
     if (!l10) return '';
     const win = l10.streakType === 'W';
     const streak = l10.streak > 1 && /^(W|L)$/.test(l10.streakType) ? `<span class="${win ? 'nw-up' : 'nw-dn'}">${win ? 'Won' : 'Lost'} ${l10.streak} straight</span>` : '';
-    const last = met ? `<div class="nw-ser"><small>Last meeting, ${esc(new Date(`${met.date}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' }))}</small><span>${esc(`${met.winner.abbr} ${met.winner.score}, ${met.loser.abbr} ${met.loser.score}`)}</span></div>` : '';
+    const last = met ? `<div class="nw-ser"><small>Last meeting, ${esc(new Date(`${met.date}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' }))}</small><span>${esc(`${met.winner.abbr} ${met.winner.score}, ${met.loser.abbr} ${met.loser.score}`)}</span></div>`
+      : firstMeeting ? '<div class="nw-ser"><small>Season series</small><span>First meeting</span></div>' : '';
     return wrap(`Last ${l10.games.length} games`, `<div class="nw-lt-top"><b>${esc(l10.record)}</b>${streak}</div><div class="nw-lt">${l10.games.map((x) => `<div class="${x.r === 'W' ? 'w' : x.r === 'L' ? 'x' : 'o'}"><b>${esc(x.r)}</b><small>${esc(x.opp)}</small></div>`).join('')}</div>${last}`);
   }
-  function ranksPanel(ranks, wrap) {
+  function ranksPanel(ranks, wrap, league) {
     if (!ranks || !ranks.length) return '';
-    return wrap('Where they rank in the NHL', ranks.map((r) => {
-      const c = r.rank <= 10 ? 'nw-up' : r.rank >= 23 ? 'nw-dn' : 'nw-md';
-      return `<div class="nw-rk-r"><span class="l">${esc(r.label)}</span><span class="v">${esc(r.value)}</span><span class="k ${c}">${ordSup(r.rank)}</span><div class="nw-rk-bar">${Array.from({ length: 32 }, (_, i) => `<i${i < 33 - r.rank ? ` class="${c}"` : ''}></i>`).join('')}</div></div>`;
+    return wrap(`Where they rank in the ${esc(league)}`, ranks.map((r) => {
+      const n = r.of || 32, c = r.rank <= n * 0.32 ? 'nw-up' : r.rank > n * 0.69 ? 'nw-dn' : 'nw-md'; // top and bottom thirds
+      return `<div class="nw-rk-r"><span class="l">${esc(r.label)}</span><span class="v">${esc(r.value)}</span><span class="k ${c}">${ordSup(r.rank)}</span><div class="nw-rk-bar" style="grid-template-columns:repeat(${n},1fr)">${Array.from({ length: n }, (_, i) => `<i${i < n + 1 - r.rank ? ` class="${c}"` : ''}></i>`).join('')}</div></div>`;
     }).join(''));
   }
   // The previews take turns with the panels that were already there: one of each at a time.
@@ -1260,7 +1301,7 @@
   function fitPlayers(el) {
     const panes = el.querySelectorAll ? [...el.querySelectorAll('.sd-pane')] : [];
     if (panes.length) { panes.forEach(fitPlayers); return; }
-    const cards = [...el.querySelectorAll('.pg .pg-player, .mu-row, .mu-cmp:not(.head), .mu-note, .sd-stat, .bx-row:not(.head), .sp-card.compact:not(:first-of-type), .sc-row, .st-row:not(.head):not(.hl), .nx-row, .nw-in-r, .nw-sy-m, .nw-note, .nw-ser, .nw-rk-r, .nw-ln-row')];
+    const cards = [...el.querySelectorAll('.pg .pg-player, .mu-row, .mu-cmp:not(.head), .mu-note, .sd-stat, .bx-row:not(.head), .sp-card.compact:not(:first-of-type), .sc-row, .st-row:not(.head):not(.hl), .nx-row, .nw-in-r, .nw-sy-m, .nw-note, .nw-ser, .nw-rk-r, .nw-ln-row, .nw-five-r')];
     if (!cards.length) return;
     cards.forEach((c) => { c.style.display = ''; });
     const over = () => el.scrollHeight > el.clientHeight + 1;
@@ -1716,7 +1757,7 @@
     const hockey = /hockey|nhl/.test(g.league), hoops = /basketball|nba|wnba|nba-development/.test(g.league), baseball = /baseball|mlb|softball/.test(g.league);
     // Each sport's own columns, read by ESPN's column label.
     const COLS = hockey ? [['G', 'G'], ['A', 'A'], ['PTS', 'P'], ['SOG', 'SOG'], ['+/-', '+/-']]
-      : hoops ? [['PTS', 'PTS'], ['REB', 'REB'], ['AST', 'AST'], ['FG', 'FG'], ['+/-', '+/-']]
+      : hoops ? [['PTS', 'PTS'], ['REB', 'REB'], ['AST', 'AST'], ['FG', 'FG'], ...(g.league === 'nba' ? [] : [['+/-', '+/-']])] // no plus/minus for the NBA
       : baseball ? [['AB', 'AB'], ['R', 'R'], ['H', 'H'], ['RBI', 'RBI'], ['HR', 'HR']]
       : [];
     const val = (p, l) => (p.s && p.s[l] != null ? p.s[l] : l === 'SOG' ? p.SOG : l === 'PTS' ? p.PTS : l === '+/-' ? p.PM : p[l]);
@@ -1728,7 +1769,7 @@
     const gk = (b.goalies || []).map((p) => `<div class="bx-goalie"><span>${esc(p.short || p.name)}</span><b>${esc(p.SV ?? '')}/${esc(p.SA ?? '')}</b><small>${p.SVP != null ? esc(p.SVP) + ' SV%' : ''}</small></div>`).join('');
     const pit = (b.pitchers || []).filter((p) => !p.dnp).map((p) => `<div class="bx-goalie"><span>${esc(p.short || p.name)}</span><b>${esc(p.s.IP ?? '')} IP</b><small>${esc([p.s.H != null && `${p.s.H} H`, p.s.ER != null && `${p.s.ER} ER`, p.s.K != null && `${p.s.K} K`].filter(Boolean).join(' · '))}</small></div>`).join('');
     const top = gk || pit;
-    return `<div class="bx">${top ? `<div class="bx-gk">${top}</div>` : ''}${head}${rows}</div>`;
+    return `<div class="bx${COLS.length === 4 ? ' four' : ''}">${top ? `<div class="bx-gk">${top}</div>` : ''}${head}${rows}</div>`;
   }
 
 
