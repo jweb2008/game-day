@@ -13,6 +13,7 @@ const { fetchNhlGames, fetchPlayByPlay, NhlBoardFeed, stillThere, goalFlash, pen
 const nhlOverlay = new NhlOverlay();
 const { fetchSummary, fetchGamelog, fetchStandings, pickStats } = require('./lib/stats');
 const { pickScoring, pickStars, pickBox, pickStandings, pickLastFive, pickMatchup, pickForm, pickLeaders, pickPeople, pickDrives } = require('./lib/summary');
+const preview = require('./lib/preview');
 const { LEAGUES, SPORTS, league: leagueInfo } = require('./lib/leagues');
 const { cleanPick, describe: describePick, grade: gradePick } = require('./lib/bets');
 const { Kalshi } = require('./lib/kalshi');
@@ -252,7 +253,7 @@ async function pollOnce() {
 }
 
 // What addStats puts on a game. The fast snapshot borrows these from the last poll so panels don't blink.
-const EXTRAS = ['stats', 'form', 'leaders', 'matchup', 'spotlight', 'standings', 'box', 'scoring', 'upcoming', 'stars', 'drives'];
+const EXTRAS = ['stats', 'form', 'leaders', 'matchup', 'spotlight', 'standings', 'box', 'scoring', 'upcoming', 'stars', 'drives', 'preview'];
 function carryExtras(before, after) {
   const prev = new Map(Object.values(before || {}).map((g) => [g.id, g]));
   for (const g of Object.values(after)) {
@@ -484,6 +485,7 @@ function readSummary(summary, game) {
     leaders: pickLeaders(summary, sportPath),
     matchup: pickMatchup(summary),
     box: pickBox(summary, sportPath),
+    injuries: preview.pickInjuries(summary),
     drives: /football|nfl|cfl|ufl/.test(game.league) ? pickDrives(summary, people) : null,
     scoring: pickScoring(summary, game, people, sportPath),
   };
@@ -571,6 +573,35 @@ async function spotlight(game, leaders) {
   return out;
 }
 
+// Pregame previews (goalies, ranks, last 10, injuries, lines). The NHL's pages are read every 10
+// minutes, each on its own, so one that fails keeps its last good copy and never hides the others.
+const nhlPreviewCache = new Map(); // ESPN game id -> { t, nhlId, landing, rail, article }
+async function nhlPreview(game) {
+  let c = nhlPreviewCache.get(game.id);
+  if (c && Date.now() - c.t < 10 * 60 * 1000) return c;
+  c = { ...(c || {}), t: Date.now() };
+  nhlPreviewCache.set(game.id, c);
+  try {
+    if (!c.nhlId) c.nhlId = await preview.findNhlId(game);
+    if (c.nhlId) {
+      const parts = { landing: preview.fetchLanding, rail: preview.fetchRightRail, article: preview.fetchLineupArticle };
+      await Promise.all(Object.entries(parts).map(async ([k, read]) => {
+        try { c[k] = (await read(c.nhlId)) || c[k] || null; }
+        catch (err) { console.error(`preview ${k} error:`, err.message); }
+      }));
+    }
+  } catch (err) { console.error('preview error:', err.message); }
+  if (nhlPreviewCache.size > 60) nhlPreviewCache.delete(nhlPreviewCache.keys().next().value);
+  return c;
+}
+async function addPreview(game, injuries) {
+  if (!game.away || !game.home) return;
+  const p = preview.buildPreview(game, game.league === 'nhl' && config.nhlFeed !== false ? await nhlPreview(game) : {}, injuries);
+  // A number typed on the status page leads; the automatic facts follow it.
+  for (const [abbr, note] of Object.entries((config.previewNotes || {})[game.id] || {})) if (p.teams[abbr]) p.teams[abbr].facts.unshift(note);
+  game.preview = p;
+}
+
 async function addStats(games) {
   const seen = new Set();
   for (const game of Object.values(games)) {
@@ -602,6 +633,7 @@ async function addStats(games) {
       game.form = extra.form; game.leaders = extra.leaders; game.matchup = extra.matchup;
       game.spotlight = await spotlight(game, extra.leaders);
       game.standings = await standingsFor(game.league);
+      await addPreview(game, extra.injuries);
     }
     if (game.state !== 'pre' && extra.box && Object.keys(extra.box).length) game.box = extra.box;
     if (game.state !== 'pre' && extra.scoring && extra.scoring.length) game.scoring = extra.scoring;
@@ -1637,6 +1669,40 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/api/board' && req.method === 'DELETE') return json(res, 200, setBoard(''));
   if (url.pathname === '/api/board') return json(res, 200, boardState());
+  // Number to know (pregame): your own number for one team in one game, ahead of the automatic ones.
+  // GET the upcoming games and what's typed, POST {game, team, n, of, line}, DELETE ?game=&team=.
+  if (url.pathname === '/api/preview-note') {
+    const games = Object.values(live.games || {}).filter((g) => g.state === 'pre' && g.preview);
+    const listed = () => ({ games: games.map((g) => ({ id: g.id, start: g.start, teams: [g.away, g.home].map((t) => ({ abbr: t.abbr, name: t.name, note: ((config.previewNotes || {})[g.id] || {})[t.abbr] || null })) })) });
+    const save = (id, abbr, note) => {
+      const g = games.find((x) => x.id === id && [x.away.abbr, x.home.abbr].includes(abbr));
+      if (!g) return json(res, 404, { error: 'that game is not coming up on your screens' });
+      const notes = config.previewNotes || {};
+      const old = (notes[id] || {})[abbr];
+      // Notes for games that have come and gone are dropped here.
+      const kept = Object.fromEntries(Object.entries(notes).filter(([k]) => games.some((x) => x.id === k)));
+      kept[id] = { ...(kept[id] || {}) };
+      if (note) kept[id][abbr] = note; else delete kept[id][abbr];
+      config.previewNotes = kept;
+      saveLocal({ previewNotes: kept });
+      const team = g.preview.teams[abbr];
+      const facts = team.facts.filter((f) => f !== old);
+      team.facts = note ? [note, ...facts] : facts;
+      pushLive();
+      return json(res, 200, listed());
+    };
+    if (req.method === 'GET') return json(res, 200, listed());
+    if (req.method === 'DELETE') return save(url.searchParams.get('game'), url.searchParams.get('team'), null);
+    if (req.method === 'POST') {
+      readJsonBody(req, 4096).then((b) => {
+        const note = preview.cleanNote(b);
+        if (!note) return json(res, 400, { error: 'type a number and a sentence' });
+        return save(String(b.game || ''), String(b.team || ''), note);
+      }).catch((err) => json(res, 400, { error: err.message }));
+      return;
+    }
+  }
+
   // Betting sheet: GET it, POST {lines: ["Bills -3.5", ...]} to replace it, POST ?line=0&result=won|lost|push|none
   // to mark one bet, DELETE to clear it.
   if (url.pathname === '/api/bets' && req.method === 'GET') return json(res, 200, bets);
