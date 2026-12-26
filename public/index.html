@@ -117,6 +117,21 @@
       </details>
     </div>
   </div>
+  <div class="row" style="margin-top:16px">
+    <div class="card" id="notecard">
+      <h2>Pregame: number to know</h2>
+      <div class="controls" style="flex-wrap:wrap">
+        <label>Team <select id="nteam"></select></label>
+        <label>Number <input id="nn" type="text" maxlength="6" style="width:80px" placeholder="94"></label>
+        <label>Words beside it <input id="nof" type="text" maxlength="40" style="width:190px" placeholder="points as a teenager"></label>
+        <label>Sentence <input id="nline" type="text" maxlength="110" style="width:320px" placeholder="Schaefer is one point from tying Trottier's record."></label>
+        <button id="nsave" style="font-weight:700">Save</button>
+        <button id="nclear" class="danger">Clear</button>
+      </div>
+      <div id="nstatus" class="meta"></div>
+      <div class="note">Optional. NHL games pick a number by themselves (a hot player, a streak, a league rank). One you type here goes first, for that game only.</div>
+    </div>
+  </div>
 
 <script>
   const $ = (id) => document.getElementById(id);
@@ -260,6 +275,39 @@
     $('mfile').value = '';
     refreshMedia();
   };
+
+  // ---- Pregame: number to know --------------------------------------------
+  let noteGames = [];
+  const noteTeam = () => {
+    const [id, abbr] = $('nteam').value.split('|');
+    const g = noteGames.find((x) => x.id === id);
+    return { id, abbr, team: g && g.teams.find((t) => t.abbr === abbr) };
+  };
+  function fillNote() {
+    const n = (noteTeam().team || {}).note || {};
+    $('nn').value = n.n || ''; $('nof').value = n.of || ''; $('nline').value = n.line || '';
+  }
+  function renderNotes(j, keep) {
+    noteGames = j.games || [];
+    $('nteam').replaceChildren(...noteGames.flatMap((g) => g.teams.map((t) => new Option(`${t.name} (${g.teams.map((x) => x.abbr).join(' at ')})`, `${g.id}|${t.abbr}`))));
+    if (keep) $('nteam').value = keep;
+    $('nsave').disabled = $('nclear').disabled = !noteGames.length;
+    if (!noteGames.length) $('nstatus').textContent = 'No game in the next day and a half. Teams show here on game day.';
+    fillNote();
+  }
+  $('nteam').onchange = fillNote;
+  async function sendNote(method) {
+    const { id, abbr } = noteTeam();
+    const r = method === 'POST'
+      ? await fetch('/api/preview-note', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ game: id, team: abbr, n: $('nn').value, of: $('nof').value, line: $('nline').value }) })
+      : await fetch(`/api/preview-note?game=${encodeURIComponent(id)}&team=${encodeURIComponent(abbr)}`, { method });
+    const j = await r.json().catch(() => ({}));
+    $('nstatus').textContent = r.ok ? (method === 'POST' ? 'Saved. It leads the pregame panel for this game.' : 'Cleared. The automatic number is back.') : `Not saved: ${j.error || r.status}`;
+    if (r.ok) renderNotes(j, `${id}|${abbr}`);
+  }
+  $('nsave').onclick = () => sendNote('POST');
+  $('nclear').onclick = () => sendNote('DELETE');
+  fetch('/api/preview-note').then((r) => r.json()).then((j) => renderNotes(j)).catch(() => {});
 
   // ---- Betting sheet -----------------------------------------------------
   // Spreadsheets are read here in the browser: each row becomes one line (its cells joined with " · ").

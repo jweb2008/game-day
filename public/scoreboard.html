@@ -365,6 +365,55 @@
   .st-row b.gr { color: #cfd6e2; font-weight: 600; }
   .st-cut { border-top: .5vmin dashed rgba(255,255,255,.4); margin: .8vmin 0; }
 
+  /* Pregame previews: goalies, ranks, last 10, injuries, lines, number to know */
+  .nw{margin:2.2vmin 5vmin 0;color:#f5f3ee;display:flex;flex-direction:column;gap:2vmin}
+  .nw h4{margin:0;font-size:4vmin;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+  .nw-disc{border-radius:50%;background:var(--sd-band);color:var(--sd-ink);display:grid;place-items:center;font-weight:800;border:.6vmin solid rgba(255,255,255,.85);flex:none}
+  /* goalie */
+  .nw-gl-top{display:flex;align-items:center;gap:4vmin}
+  .nw-gl-top .nw-disc{width:15vmin;height:15vmin;font-size:8vmin}
+  .nw-gl-top b{display:block;font-size:9.6vmin;font-weight:800;line-height:.95}
+  .nw-gl-top span{display:block;font-size:4.6vmin;font-weight:500;color:#cfd6e2;margin-top:1vmin}
+  .nw-gl-r{display:grid;grid-template-columns:1fr 24vmin 17vmin;align-items:baseline;gap:2vmin;padding:1vmin 2vmin;border-bottom:.3vmin solid rgba(255,255,255,.1)}
+  .nw-gl-r .l{font-size:4.8vmin;font-weight:500;color:var(--muted)}
+  .nw-gl-r .v{font-size:7.8vmin;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+  .nw-gl-r .o{font-size:5.4vmin;font-weight:600;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}.nw-gl-r .v{text-align:right}.nw-gl-r.hd{border:0;padding-bottom:0}.nw-gl-r.hd span{font-size:3.8vmin!important;font-weight:600;color:var(--muted)}
+  .nw-gl-r.edge{background:rgba(255,255,255,.09);box-shadow:inset 1.2vmin 0 0 #5ad19a;padding-left:3.4vmin}
+  .nw-gl-r.edge .v{color:#5ad19a}
+  .nw-note{font-size:4.6vmin;font-weight:600;line-height:1.2}
+  /* ranks */
+  .nw-rk-r{display:grid;grid-template-columns:1fr auto 17vmin;align-items:baseline;column-gap:3vmin;row-gap:1vmin}
+  .nw-rk-r .l{font-size:4.8vmin;font-weight:500;color:#cfd6e2}.nw-rk-r .v{font-size:7.4vmin;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+  .nw-rk-r .k{font-size:7.4vmin;font-weight:800;line-height:1;text-align:right}.nw-rk-r .k sup{font-size:3.6vmin;vertical-align:2.6vmin;line-height:0}
+  .nw-rk-bar{grid-column:1/-1;display:grid;grid-template-columns:repeat(32,1fr);gap:.5vmin;height:2vmin}.nw-rk-bar i{background:rgba(255,255,255,.13)}
+  .nw-up{color:#5ad19a}.nw-dn{color:#ff7b7b}.nw-rk-bar i.nw-up{background:#5ad19a}.nw-rk-bar i.nw-dn{background:#ff7b7b}.nw-rk-bar i.nw-md{background:#f5f3ee}
+  /* last ten */
+  .nw-lt-top{display:flex;align-items:baseline;gap:3vmin}.nw-lt-top b{font-size:15vmin;font-weight:800;line-height:.9}.nw-lt-top span{font-size:6vmin;font-weight:800}
+  .nw-lt{display:grid;grid-template-columns:repeat(5,1fr);gap:1.8vmin}
+  .nw-lt div{background:rgba(255,255,255,.08);border-bottom:1vmin solid;text-align:center;padding:1.6vmin 0 1.2vmin;line-height:1}
+  .nw-lt b{display:block;font-size:7.4vmin;font-weight:800}.nw-lt small{display:block;font-size:4.2vmin;color:#cfd6e2;margin-top:.8vmin}
+  .nw-lt .w{border-color:#5ad19a}.nw-lt .w b{color:#5ad19a}.nw-lt .x{border-color:#ff7b7b}.nw-lt .x b{color:#ff7b7b}.nw-lt .o{border-color:#ffd166}.nw-lt .o b{color:#ffd166}
+  .nw-ser{display:flex;justify-content:space-between;align-items:baseline;border-top:.3vmin solid rgba(255,255,255,.16);padding-top:2vmin;font-size:5.2vmin;font-weight:800}.nw-ser small{font-size:4.4vmin;font-weight:500;color:var(--muted)}
+  /* injuries */
+  .nw-in{display:flex;flex-direction:column}
+  .nw-in-h{display:flex;align-items:baseline;gap:2.4vmin}.nw-in-h b{font-size:10vmin;font-weight:800;line-height:.85}.nw-in-h span{font-size:5.4vmin;font-weight:600;color:#cfd6e2}
+  .nw-in-r{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 3vmin;padding:.8vmin 0;border-bottom:.3vmin solid rgba(255,255,255,.1);line-height:1.05}
+  .nw-in-r b{font-size:5.2vmin;font-weight:800}.nw-in-r b em{font-style:normal;font-weight:500;font-size:4vmin;color:var(--muted);margin-left:1.6vmin}
+  .nw-in-r .s{font-size:4.2vmin;font-weight:600;color:#ff7b7b;text-align:right}.nw-in-r .s.d{color:#ffd166}
+  .nw-in.roomy .nw-in-r{padding:1.2vmin 0}.nw-in.roomy .nw-in-r b{font-size:5.6vmin}.nw-in.roomy .nw-in-r b em{display:block;margin:.4vmin 0 0;font-size:4.2vmin}.nw-in.roomy .s{font-size:5vmin}
+  /* story */
+  .nw-sy-n{display:flex;align-items:baseline;gap:3vmin}.nw-sy-n b{font-size:21vmin;font-weight:800;line-height:.78}.nw-sy-n span{font-size:7vmin;font-weight:800;line-height:1;color:#cfd6e2}
+  .nw-sy-t{font-size:5.6vmin;font-weight:800;line-height:1.12}
+  .nw-sy-m{border-top:.3vmin solid rgba(255,255,255,.16);padding-top:1.8vmin;font-size:4.7vmin;font-weight:600;line-height:1.18;color:#cfd6e2}
+  .nw-gl-top img{width:15vmin;height:15vmin;border-radius:50%;object-fit:cover;background:rgba(255,255,255,.1);flex:none}
+  /* lines */
+  .nw-ln{display:flex;flex-direction:column;gap:1.1vmin}
+  .nw-ln h5{margin:0;font-size:3.4vmin;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .nw-ln-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2vmin;font-size:5vmin;font-weight:800;line-height:1.1;padding-bottom:.9vmin;border-bottom:.25vmin solid rgba(255,255,255,.1)}
+  .nw-ln-row.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .nw-ln-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nw-ln-row .long{font-size:4.1vmin;letter-spacing:-.01em}
+  .nw-ln-row small{display:inline-block;min-width:5.4vmin;font-size:3.8vmin;font-weight:600;color:#cfd6e2}
+
   /* Next 5 and the postgame panels */
   .nx { display: flex; flex-direction: column; }
   .nx-row { display: grid; grid-template-columns: 1fr 6vmin 7vmin 12vmin 15vmin; align-items: center; gap: 1.6vmin; font-size: 4.6vmin; font-weight: 700; padding: 1vmin 0; border-bottom: .25vmin solid rgba(255,255,255,.07); }
@@ -1014,6 +1063,71 @@
     return panels;
   }
 
+  // ---- Pregame previews (lib/preview.js): goalies, NHL ranks, last 10, injuries, lines, number to know ----
+  // One team's panels: on its own TV, or your team's on the combined scoreboard (`tag` names it there).
+  const ordSup = (n) => `${n}<sup>${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}</sup>`;
+  function previewPanels(g, t, tag) {
+    const pv = g.preview, me = pv && t && pv.teams && pv.teams[t.abbr];
+    if (!me) return [];
+    const opp = t === g.home ? g.away : g.home;
+    const wrap = (title, body) => `<div class="nw"><h4>${tag ? `${esc(t.abbr)} · ` : ''}${title}</h4>${body}</div>`;
+    return [goaliePanel(me.goalie, ((opp && pv.teams[opp.abbr]) || {}).goalie, wrap), linesPanel(me.lines, wrap), numberPanel(me.facts, wrap),
+      injuryPanel(me, wrap), last10Panel(me.last10, pv.lastMeeting, wrap), ranksPanel(me.ranks, wrap)];
+  }
+  function goaliePanel(gk, other, wrap) {
+    if (!gk) return '';
+    const disc = `<div class="nw-disc">${esc(gk.num ?? '')}</div>`;
+    const pic = gk.headshot ? `<img src="${esc(gk.headshot)}" alt="" onerror="this.outerHTML='${esc(disc)}'">` : disc;
+    const save = (v) => v.toFixed(3).replace(/^0/, '');
+    // Label, field, how to show it, and which way is better.
+    const rows = [['Save %', 'sv', save, 1], ['Goals against', 'gaa', (v) => v.toFixed(2), -1], ['Shutouts', 'so', String, 1]].filter(([, k]) => Number.isFinite(gk[k])).map(([label, k, show, dir]) => {
+      const o = other && Number.isFinite(other[k]) ? other[k] : null;
+      return `<div class="nw-gl-r${o != null && (gk[k] - o) * dir > 0 ? ' edge' : ''}"><span class="l">${label}</span><span class="v">${show(gk[k])}</span><span class="o">${o != null ? show(o) : ''}</span></div>`;
+    }).join('');
+    const head = rows && other ? `<div class="nw-gl-r hd"><span></span><span class="v">${esc(gk.last)}</span><span class="o">${esc(other.last)}</span></div>` : '';
+    const sub = [gk.num != null ? `#${gk.num}` : '', gk.gp ? `${gk.record} in ${gk.gp} game${gk.gp === 1 ? '' : 's'}` : 'No games yet this season'].filter(Boolean).join(' · ');
+    return wrap(gk.confirmed ? 'Starting in net' : 'Expected in net', `<div class="nw-gl-top">${pic}<div><b>${esc(gk.last)}</b><span>${esc(sub)}</span></div></div>` +
+      `${rows ? `<div>${head}${rows}</div>` : ''}${gk.note ? `<div class="nw-note">${esc(gk.note)}</div>` : ''}`);
+  }
+  function linesPanel(ln, wrap) {
+    if (!ln) return '';
+    const row = (r, two) => `<div class="nw-ln-row${two ? ' two' : ''}">${r.map((p) => `<span${p.name.length > 10 && !two ? ' class="long"' : ''}><small>${esc(p.num ?? '')}</small>${esc(p.name)}</span>`).join('')}</div>`;
+    return wrap('Projected lines', `<div class="nw-ln"><h5>Forwards</h5>${ln.f.map((r) => row(r)).join('')}${ln.d.length ? `<h5>Defense</h5>${ln.d.map((r) => row(r, true)).join('')}` : ''}</div>`);
+  }
+  function numberPanel(facts, wrap) {
+    const [top, ...more] = facts || [];
+    if (!top) return '';
+    return wrap('Number to know', `<div class="nw-sy-n"><b>${esc(top.n)}</b><span>${esc(top.of)}</span></div><div class="nw-sy-t">${esc(top.line)}</div>` +
+      more.filter((x) => x.small).slice(0, 2).map((x) => `<div class="nw-sy-m">${esc(x.small)}</div>`).join(''));
+  }
+  function injuryPanel(me, wrap) {
+    const inj = me.injuries;
+    if (!inj || (!inj.length && !me.injuriesFull)) return '';
+    // ESPN lists only some of a team's injuries, so the count shows only when the list is complete.
+    const head = me.injuriesFull ? `<div class="nw-in-h"><b>${inj.length}</b><span>${inj.length === 1 ? 'player' : 'players'} sidelined</span></div>` : '';
+    return wrap('Injury report', `${head}<div class="nw-in${inj.length < 5 ? ' roomy' : ''}">${inj.map((x) => `<div class="nw-in-r"><b>${esc(x.name)}<em>${esc([x.pos, x.why].filter(Boolean).join(' · '))}</em></b><span class="s${/^(out|ir)$/i.test(x.status) ? '' : ' d'}">${esc(x.status)}</span></div>`).join('')}</div>`);
+  }
+  function last10Panel(l10, met, wrap) {
+    if (!l10) return '';
+    const win = l10.streakType === 'W';
+    const streak = l10.streak > 1 && /^(W|L)$/.test(l10.streakType) ? `<span class="${win ? 'nw-up' : 'nw-dn'}">${win ? 'Won' : 'Lost'} ${l10.streak} straight</span>` : '';
+    const last = met ? `<div class="nw-ser"><small>Last meeting, ${esc(new Date(`${met.date}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' }))}</small><span>${esc(`${met.winner.abbr} ${met.winner.score}, ${met.loser.abbr} ${met.loser.score}`)}</span></div>` : '';
+    return wrap(`Last ${l10.games.length} games`, `<div class="nw-lt-top"><b>${esc(l10.record)}</b>${streak}</div><div class="nw-lt">${l10.games.map((x) => `<div class="${x.r === 'W' ? 'w' : x.r === 'L' ? 'x' : 'o'}"><b>${esc(x.r)}</b><small>${esc(x.opp)}</small></div>`).join('')}</div>${last}`);
+  }
+  function ranksPanel(ranks, wrap) {
+    if (!ranks || !ranks.length) return '';
+    return wrap('Where they rank in the NHL', ranks.map((r) => {
+      const c = r.rank <= 10 ? 'nw-up' : r.rank >= 23 ? 'nw-dn' : 'nw-md';
+      return `<div class="nw-rk-r"><span class="l">${esc(r.label)}</span><span class="v">${esc(r.value)}</span><span class="k ${c}">${ordSup(r.rank)}</span><div class="nw-rk-bar">${Array.from({ length: 32 }, (_, i) => `<i${i < 33 - r.rank ? ` class="${c}"` : ''}></i>`).join('')}</div></div>`;
+    }).join(''));
+  }
+  // The previews take turns with the panels that were already there: one of each at a time.
+  function withPreviews(g, t, tag, old) {
+    const a = old.filter(Boolean), b = previewPanels(g, t, tag).filter(Boolean), out = [];
+    for (let i = 0; i < Math.max(a.length, b.length); i++) out.push(...[a[i], b[i]].filter(Boolean));
+    return out;
+  }
+
   // ---- Last 5 · Next 5, and the postgame panels ----
   function dayTime(iso) {
     const d = new Date(iso);
@@ -1146,7 +1260,7 @@
   function fitPlayers(el) {
     const panes = el.querySelectorAll ? [...el.querySelectorAll('.sd-pane')] : [];
     if (panes.length) { panes.forEach(fitPlayers); return; }
-    const cards = [...el.querySelectorAll('.pg .pg-player, .mu-row, .mu-cmp:not(.head), .mu-note, .sd-stat, .bx-row:not(.head), .sp-card.compact:not(:first-of-type), .sc-row, .st-row:not(.head):not(.hl), .nx-row')];
+    const cards = [...el.querySelectorAll('.pg .pg-player, .mu-row, .mu-cmp:not(.head), .mu-note, .sd-stat, .bx-row:not(.head), .sp-card.compact:not(:first-of-type), .sc-row, .st-row:not(.head):not(.hl), .nx-row, .nw-in-r, .nw-sy-m, .nw-note, .nw-ser, .nw-rk-r, .nw-ln-row')];
     if (!cards.length) return;
     cards.forEach((c) => { c.style.display = ''; });
     const over = () => el.scrollHeight > el.clientHeight + 1;
@@ -1161,7 +1275,7 @@
   function middle(g) {
     if (g.state === 'pre') {
       const ft = featuredTeam(featuredFollow(), g);
-      const pg = prePanel([pregameBoth(g), ft && scheduleOne(g, ft), matchupBoth(g), spotlightBoth(g), ...standingsPanels(g, ft)]);
+      const pg = prePanel(withPreviews(g, ft, true, [pregameBoth(g), ft && scheduleOne(g, ft), matchupBoth(g), spotlightBoth(g), ...standingsPanels(g, ft)]));
       const cd = countdownText(g) ? `<div class="countdown${pg ? ' slim' : ''}"><div class="big cd-big">{CD}</div><div class="sub">until ${startWord(g)}</div></div>` : '';
       return cd + pg;
     }
@@ -1397,7 +1511,7 @@
     sit.textContent = hasBall ? g.downDistance + (g.redZone ? ' · Red zone' : '') : '';
     let mid = '';
     if (g.state === 'pre') {
-      const pg = prePanel([pregameOne(g, t), scheduleOne(g, t), matchupOne(g, t), spotlightOne(g, t), ...standingsPanels(g, t)]);
+      const pg = prePanel(withPreviews(g, t, false, [pregameOne(g, t), scheduleOne(g, t), matchupOne(g, t), spotlightOne(g, t), ...standingsPanels(g, t)]));
       mid = (countdownText(g) ? `<div class="sd-countdown${pg ? ' slim' : ''}"><div class="big cd-big">{CD}</div><div class="sub">until ${startWord(g)}</div></div>` : '') + pg;
     } else if (g.state === 'post' && (g.stars || g.upcoming || (g.stats || []).length || upNextHTML(g))) {
       // Postgame: this team's stats, the stars of the game and its next game take turns.
@@ -1435,7 +1549,7 @@
     setWithCountdown(sd('.sd-mid'), mid, g);
     document.body.classList.toggle('drive-on', mid.includes('sd-panes show-drive'));
     document.body.classList.toggle('live', g.state !== 'pre');
-    document.body.classList.toggle('pregame', g.state === 'pre' && /class="(pg|mu|sp|st)"/.test(mid));
+    document.body.classList.toggle('pregame', g.state === 'pre' && /class="(pg|mu|sp|st|nw)"/.test(mid));
     setPlay(g.state === 'in' ? g.lastPlay : '');
     if (!tickerRunning) runTicker();
   }
