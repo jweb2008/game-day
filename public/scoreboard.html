@@ -881,7 +881,7 @@
 
   // The team whose colors lead: your team, or in a calendar game the side you cheer for (home if both or neither).
   // A followed team's key is its abbreviation, unless two of your teams share one: the Boston Fleet
-  // goes by FLEET so it never collides with the Bruins (state.teamKeys maps FLEET back to BOS).
+  // goes by FLEET and the Celtics by CELTICS, since the Bruins are BOS too (state.teamKeys maps them back).
   function abbrOf(key) { return (state && state.teamKeys && state.teamKeys[key]) || key; }
 
   function featuredTeam(follow, g) {
@@ -1454,8 +1454,10 @@
   const lpBug = lpEl.querySelector('.bug');
   let lpTeam = null;
   function renderLogo(t, g) {
-    if (t && t.abbr !== lpTeam) {
-      lpTeam = t.abbr;
+    // By league too: the Bruins, Fleet and Celtics are all BOS.
+    const team = t && `${t.league}:${t.abbr}`;
+    if (t && team !== lpTeam) {
+      lpTeam = team;
       const c = bandColor(t);
       lpEl.style.setProperty('--lp1', c);
       lpEl.style.setProperty('--lp2', darken(c, 0.45));
@@ -2301,7 +2303,9 @@
   const alerts = [];
   let alertBusy = false;
   function scoreAlert(a) {
-    if (logoView || a.id === featuredId) return; // the game on screen has its own takeovers
+    // The game on screen has its own takeovers. Basketball has none for baskets, so its runs and
+    // late lead changes (the alerts with a note) show here too.
+    if (logoView || (a.id === featuredId && !a.note)) return;
     alerts.push(a);
     if (alerts.length > 6) alerts.shift();
     if (!alertBusy) nextAlert();

@@ -164,6 +164,14 @@ comes off after three reads. Scorer, clock, stats and finals still come from ESP
 JSON (/api/status) shows `nhlFeed` with the last error and the last goal the NHL feed had before ESPN.
 Turn it off with `"nhlFeed": false` in config.local.json.
 
+## Celtics
+
+The Celtics are BOS like the Bruins, so their entry in `config.json` has `"key": "CELTICS"`: their slot,
+follow switch, Featured game choice and events go by CELTICS. They get what the other teams get: a slot
+of their own, the pregame panels, the box score, the WIN takeover and lights. Single baskets are never sent as
+events (no takeover, no lights). A big run or a late lead change shows in the alert bar, on the game's own
+screens too. Media files keep the league (`nba_BOS-win.mp3`).
+
 ## PWHL (Boston Fleet)
 
 ESPN's free feed has no PWHL. `lib/pwhl.js` reads the league's own live feed (HockeyTech, the one
