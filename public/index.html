@@ -407,7 +407,7 @@
       ? lines.map((l, i) => {
         const tag = `<span class="meta" style="display:inline-block;min-width:70px;margin-right:10px">${esc(SRC(l))}</span>`;
         const marks = l.source === 'kalshi'
-          ? (l.result ? `<b>${esc(l.result.toUpperCase())}</b>` : '<span class="meta">open</span>')
+          ? (l.result ? `<b>${esc(l.result.toUpperCase())}</b>` : `<span class="meta">open${l.chance != null ? ` · ${Math.round(l.chance * 100)}% · worth $${l.value}` : ''}</span>`)
           : ['won', 'lost', 'push'].map((r) => `<button class="res ${r}${l.result === r ? ' on' : ''}" data-line="${i}" data-r="${l.result === r ? 'none' : r}">${r[0].toUpperCase() + r.slice(1)}</button>`).join(' ') +
             ` <button class="danger" data-rm="${i}" title="Remove this bet">✕</button>`;
         return `<tr><td>${tag}${esc(l.text)}</td><td style="white-space:nowrap">${marks}</td></tr>`;

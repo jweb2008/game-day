@@ -969,7 +969,7 @@ function screenState() {
     teamKeys: Object.fromEntries(config.teams.filter((t) => keyOf(t) !== t.abbr).map((t) => [keyOf(t), t.abbr])), // FLEET -> BOS
     slot: slotPick(games),
     ticker: shown ? shown.ticker || [] : [],
-    bets: bets.lines,
+    bets: betsForScreens(),
   };
 }
 
@@ -1347,7 +1347,7 @@ function cleanBets(lines) {
       const pick = cleanPick(l);
       if (pick) return { ...pick, text: describePick(pick).slice(0, MAX_BET_CHARS), result };
       const out = { text: String(l.text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_BET_CHARS), result };
-      if (l.source === 'kalshi') Object.assign(out, { source: 'kalshi', book: 'Kalshi', ref: String(l.ref || '').slice(0, 80), stake: Number(l.stake) || 0, toWin: Number(l.toWin) || 0 });
+      if (l.source === 'kalshi') Object.assign(out, { source: 'kalshi', book: 'Kalshi', ref: String(l.ref || '').slice(0, 80), stake: Number(l.stake) || 0, toWin: Number(l.toWin) || 0, side: l.side === 'no' ? 'no' : 'yes', contracts: Number(l.contracts) || 0 });
       return out;
     })
     .filter((l) => l.text)
@@ -1396,7 +1396,44 @@ async function syncKalshi() {
     kalshiStatus.error = err.message;
   }
 }
+// Chance for each open Kalshi bet: the market's price, read every 20 seconds and kept 15 minutes,
+// so the screens can show the price from as far back as the TV delay (a price jump never gives a
+// goal away before the stream shows it).
+const kalshiPrices = new Map(); // ticker -> [{ t, yes }]
+async function readKalshiPrices() {
+  if (!kalshi) return;
+  const now = Date.now();
+  for (const l of bets.lines) {
+    if (l.source !== 'kalshi' || l.result || !l.ref) continue;
+    let yes;
+    try { yes = await kalshi.price(l.ref); } catch { continue; }
+    if (yes == null) continue;
+    const hist = (kalshiPrices.get(l.ref) || []).filter((x) => now - x.t < 15 * 60 * 1000);
+    hist.push({ t: now, yes });
+    kalshiPrices.set(l.ref, hist);
+  }
+  for (const k of kalshiPrices.keys()) if (!bets.lines.some((l) => l.ref === k && !l.result)) kalshiPrices.delete(k);
+}
+function kalshiPriceAt(ref, at) {
+  const hist = kalshiPrices.get(ref) || [];
+  let pick = null;
+  for (const x of hist) if (x.t <= at) pick = x;
+  return pick ? pick.yes : null;
+}
+// The sheet as the screens get it: open Kalshi bets carry their chance and what they're worth now.
+function betsForScreens() {
+  const at = Date.now() - (Number(config.delaySeconds) || 0) * 1000;
+  return bets.lines.map((l) => {
+    if (l.source !== 'kalshi' || l.result) return l;
+    const yes = kalshiPriceAt(l.ref, at);
+    if (yes == null) return l;
+    const chance = l.side === 'no' ? 1 - yes : yes;
+    return { ...l, chance: Math.round(chance * 1000) / 1000, value: Math.round(chance * (l.contracts || 0) * 100) / 100 };
+  });
+}
+
 startKalshi();
+setInterval(() => { readKalshiPrices().catch(() => {}); }, 20 * 1000);
 setInterval(() => { syncKalshi(); gradeBets().catch((err) => console.error('bet grading:', err.message)); }, 60 * 1000);
 setTimeout(() => { syncKalshi(); gradeBets().catch(() => {}); }, 5000);
 
@@ -1742,7 +1779,7 @@ const server = http.createServer((req, res) => {
 
   // Betting sheet: GET it, POST {lines: ["Bills -3.5", ...]} to replace it, POST ?line=0&result=won|lost|push|none
   // to mark one bet, DELETE to clear it.
-  if (url.pathname === '/api/bets' && req.method === 'GET') return json(res, 200, bets);
+  if (url.pathname === '/api/bets' && req.method === 'GET') return json(res, 200, { ...bets, lines: betsForScreens() });
   // DELETE clears your own bets; Kalshi's stay while it's connected (they come back on the next sync).
   if (url.pathname === '/api/bets' && req.method === 'DELETE') return json(res, 200, saveBets(bets.lines.filter((l) => l.source === 'kalshi')));
   // Add one bet (a pick from a game, or a line of text) to the end of the sheet.
