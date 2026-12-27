@@ -2190,8 +2190,8 @@
     if (moment === 'anthem') {
       // Your own flag (video or picture) if you uploaded one, otherwise the built-in waving flag.
       found.quiet = true;
-      // A full-screen video inside a turned page is too much for the side TVs: they show the picture or the flag.
-      if (sideView || document.body.classList.contains('turn-right') || document.body.classList.contains('turn-left')) found.video = null;
+      // Every screen plays the same anthem video as the projector. ?anthemvideo=0 on one screen shows the picture or the built-in flag there instead.
+      if (params.get('anthemvideo') === '0') found.video = null;
       html = found.video ? `<video class="full" src="${mediaUrl(found.video)}" playsinline loop preload="auto"></video>`
         : found.image ? `<img class="full" src="${mediaUrl(found.image)}" alt="">`
         : `<div class="content">${flagHTML()}<div class="small">National Anthem</div></div>`;
