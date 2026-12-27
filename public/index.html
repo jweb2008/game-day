@@ -84,6 +84,16 @@
       <div id="kconn" class="controls" style="display:none"><button id="kdisc" class="danger">Disconnect Kalshi</button></div>
       <div class="note">Your Kalshi bets show up by themselves, open ones with what they pay and settled ones as won or lost. Read only: the tracker can't trade. The key file stays on this box.</div>
 
+      <h3 style="margin:14px 0 6px;font-size:15px">Polymarket US</h3>
+      <div id="pmstatus" class="meta">Checking…</div>
+      <div id="pmform" class="controls" style="display:none;flex-wrap:wrap">
+        <label>Key ID <input id="pmid" type="text" autocomplete="off" spellcheck="false" style="width:300px" placeholder="from polymarket.us/developer"></label>
+        <label>Secret key <input id="pmsecret" type="password" autocomplete="off" spellcheck="false" style="width:300px"></label>
+        <button id="pmconnect" style="font-weight:700">Connect</button>
+      </div>
+      <div id="pmconn" class="controls" style="display:none"><button id="pmdisc" class="danger">Disconnect Polymarket</button></div>
+      <div class="note">Make a key at polymarket.us/developer (Polymarket shows the secret key only once). Paste both here. The tracker only reads your positions and can't trade. The secret stays on this box.</div>
+
       <h3 style="margin:14px 0 6px;font-size:15px">Add a bet (DraftKings or any book)</h3>
       <div class="controls" style="flex-wrap:wrap">
         <label>Book <select id="pbook"><option>DraftKings</option><option>FanDuel</option><option>BetMGM</option><option>Other</option></select></label>
@@ -400,21 +410,21 @@
   };
 
   // Each line of the tracker: picked bets and Kalshi bets show where they came from.
-  const SRC = (l) => (l.source === 'kalshi' ? 'Kalshi' : l.gameId ? (l.book || 'DraftKings') : 'Typed');
+  const SRC = (l) => (l.source === 'kalshi' ? 'Kalshi' : l.source === 'polymarket' ? 'Polymarket' : l.gameId ? (l.book || 'DraftKings') : 'Typed');
   function renderBets(b) {
     const lines = b.lines || [];
     $('blist').innerHTML = lines.length
       ? lines.map((l, i) => {
         const tag = `<span class="meta" style="display:inline-block;min-width:70px;margin-right:10px">${esc(SRC(l))}</span>`;
-        const marks = l.source === 'kalshi'
-          ? (l.result ? `<b>${esc(l.result.toUpperCase())}</b>` : '<span class="meta">open</span>')
+        const marks = (l.source === 'kalshi' || l.source === 'polymarket')
+          ? (l.result ? `<b>${esc(l.result.toUpperCase())}</b>` : `<span class="meta">open${l.chance != null ? ` · ${Math.round(l.chance * 100)}% · worth $${Number(l.value).toFixed(2)}` : ''}</span>`)
           : ['won', 'lost', 'push'].map((r) => `<button class="res ${r}${l.result === r ? ' on' : ''}" data-line="${i}" data-r="${l.result === r ? 'none' : r}">${r[0].toUpperCase() + r.slice(1)}</button>`).join(' ') +
             ` <button class="danger" data-rm="${i}" title="Remove this bet">✕</button>`;
         return `<tr><td>${tag}${esc(l.text)}</td><td style="white-space:nowrap">${marks}</td></tr>`;
       }).join('')
       : '<tr><td class="empty">No bets on the screens.</td></tr>';
   }
-  const typed = (l) => !l.gameId && l.source !== 'kalshi';
+  const typed = (l) => !l.gameId && l.source !== 'kalshi' && l.source !== 'polymarket';
   async function loadBets(fill) {
     const b = await (await fetch('/api/bets')).json();
     renderBets(b);
@@ -442,7 +452,7 @@
   $('bclear').onclick = async () => {
     const r = await fetch('/api/bets', { method: 'DELETE' });
     $('btext').value = '';
-    $('bstatus').textContent = 'Your bets are cleared. Kalshi bets stay while Kalshi is connected.';
+    $('bstatus').textContent = 'Your bets are cleared. Kalshi and Polymarket bets stay while connected.';
     renderBets(await r.json());
   };
 
@@ -531,10 +541,36 @@
     loadBets();
   };
 
+  // ---- Polymarket US connection -------------------------------------------------
+  function showPoly(k) {
+    $('pmform').style.display = k.connected ? 'none' : '';
+    $('pmconn').style.display = k.connected ? '' : 'none';
+    const when = k.lastSync ? ` Last read ${new Date(k.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '';
+    $('pmstatus').textContent = k.connected
+      ? `Connected (key ${k.keyId || ''}). ${k.count || 0} Polymarket bet${k.count === 1 ? '' : 's'} on the scroll.${when}${k.error ? ' Problem: ' + k.error : ''}`
+      : (k.error ? `Not connected: ${k.error}` : 'Not connected.');
+  }
+  async function loadPoly() { try { showPoly(await (await fetch('/api/polymarket')).json()); } catch {} }
+  $('pmconnect').onclick = async () => {
+    const keyId = $('pmid').value.trim(), secret = $('pmsecret').value.trim();
+    if (!keyId || !secret) { $('pmstatus').textContent = 'Paste the Key ID and the secret key from polymarket.us/developer.'; return; }
+    $('pmstatus').textContent = 'Checking the key with Polymarket…';
+    const r = await fetch('/api/polymarket', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keyId, secret }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { $('pmstatus').textContent = `Not connected: ${j.error || r.status}`; return; }
+    $('pmid').value = ''; $('pmsecret').value = '';
+    showPoly(j); loadBets();
+  };
+  $('pmdisc').onclick = async () => {
+    showPoly(await (await fetch('/api/polymarket', { method: 'DELETE' })).json());
+    loadBets();
+  };
+
   loadBets(true);
   loadLeagues();
   loadKalshi();
-  setInterval(() => { loadBets(); loadKalshi(); }, 60000);
+  loadPoly();
+  setInterval(() => { loadBets(); loadKalshi(); loadPoly(); }, 60000);
   setupTests();
   refreshMedia();
   connect();

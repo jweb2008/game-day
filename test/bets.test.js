@@ -87,3 +87,102 @@ test('Kalshi: signed reads, open bets and settled results (mock server)', async 
     delete process.env.KALSHI_BASE;
   }
 });
+
+test('progress and chance on a live game', () => {
+  const B = require('../public/betodds.js');
+  const g = (state, a, h, period, clock, league = 'nhl') => ({ state, league, period, clock, away: { abbr: 'NYR', score: a }, home: { abbr: 'BOS', score: h } });
+  const ml = { kind: 'ml', side: 'home', odds: -150 };
+  assert.strictEqual(Math.round(B.chance(ml, g('pre', 0, 0)) * 100), 60, 'before the game: the odds taken');
+  assert.strictEqual(B.progress(ml, g('in', 1, 2, 2, '10:00')), 'up 1');
+  const late = B.chance(ml, g('in', 1, 2, 3, '2:00'));
+  assert.ok(late > 0.9 && late < 0.99, `up 1 with 2:00 left is likely, not certain (${late})`);
+  assert.ok(Math.abs(B.chance(ml, g('in', 2, 2, 3, '0:30')) - 0.5) < 0.05, 'tied at the end: OT coin flip');
+  assert.ok(B.chance(ml, g('in', 3, 2, 3, '3:00')) < 0.15);
+
+  const over = { kind: 'total', side: 'over', line: 5.5, odds: -110 };
+  assert.strictEqual(B.progress(over, g('in', 2, 1, 2, '20:00')), '3 so far, needs 3 more');
+  assert.strictEqual(B.chance(over, g('in', 4, 2, 3, '5:00')), 1, 'over already hit');
+  assert.strictEqual(B.progress({ ...over, side: 'under' }, g('in', 3, 1, 3, '5:00')), '4 so far, room for 1 more');
+  assert.strictEqual(B.chance({ ...over, side: 'under' }, g('in', 4, 2, 3, '5:00')), 0);
+
+  const spread = { kind: 'spread', side: 'away', line: -3.5, odds: -110 };
+  const nfl = g('in', 14, 7, 3, '8:00', 'nfl');
+  assert.strictEqual(B.progress(spread, nfl), 'covering by 3.5');
+  const c = B.chance(spread, nfl);
+  assert.ok(c > 0.6 && c < 0.85, `NFL cover up 7 in the 3rd (${c})`);
+  assert.strictEqual(B.progress({ ...spread, line: -10.5 }, nfl), '3.5 short of covering');
+
+  assert.strictEqual(B.chance({ kind: 'prop', prop: 'x' }, nfl), null);
+  assert.strictEqual(B.chance(ml, { ...g('post', 1, 2) }), null, 'final: the result shows instead');
+  assert.strictEqual(B.fracLeft({ state: 'in', period: 5, detail: 'Bot 5th' }, B.params('mlb')), 4.5 / 9);
+});
+
+test('Kalshi price: midpoint of bid and ask, else the last trade', async () => {
+  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const srv = http.createServer((req, res) => {
+    const m = req.url.includes('A') ? { yes_bid_dollars: '0.6100', yes_ask_dollars: '0.6300', last_price_dollars: '0.5000' } : { yes_bid: 0, yes_ask: 0, last_price: 42 };
+    res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ market: m }));
+  });
+  await new Promise((r) => srv.listen(0, r));
+  process.env.KALSHI_BASE = `http://127.0.0.1:${srv.address().port}/trade-api/v2`;
+  delete require.cache[require.resolve('../lib/kalshi')];
+  const { Kalshi } = require('../lib/kalshi');
+  try {
+    const k = new Kalshi('kid', pem);
+    assert.strictEqual(await k.price('A'), 0.62);
+    assert.strictEqual(await k.price('B'), 0.42);
+  } finally { srv.close(); delete process.env.KALSHI_BASE; }
+});
+
+test('Polymarket US: signed reads, open positions, resolved results, price (mock server)', async () => {
+  const seed = crypto.randomBytes(32);
+  const secret = seed.toString('base64');
+  const { loadSecret } = require('../lib/polymarket');
+  const pub = crypto.createPublicKey(loadSecret(secret));
+  const seen = [];
+  const amount = (v) => ({ value: String(v), currency: 'USD' });
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    const send = (o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+    const sig = req.headers['x-pm-signature'];
+    if (sig) {
+      const ok = crypto.verify(null, Buffer.from(`${req.headers['x-pm-timestamp']}GET${u.pathname}`), pub, Buffer.from(sig, 'base64'));
+      if (!ok || req.headers['x-pm-access-key'] !== 'pm-1') { res.writeHead(401); return res.end('{}'); }
+    }
+    seen.push(`${sig ? 'S' : 'P'} ${u.pathname}${u.search}`);
+    if (u.pathname === '/v1/portfolio/positions') return send({ positions: {
+      'nba-bos-nyk': { netPositionDecimal: '25', cost: amount(14), expired: false, marketMetadata: { slug: 'nba-bos-nyk', title: 'Celtics vs Knicks', outcome: 'Celtics' } },
+      'nfl-buf-kc': { netPositionDecimal: '-10', cost: amount(4), expired: false, marketMetadata: { title: 'Bills vs Chiefs', outcome: 'Bills' } },
+      'old': { netPositionDecimal: '5', cost: amount(1), expired: true, marketMetadata: {} },
+    }, eof: true });
+    if (u.pathname === '/v1/portfolio/activities') return send({ activities: [{ type: 'ACTIVITY_TYPE_POSITION_RESOLUTION', positionResolution: {
+      marketSlug: 'nhl-bos-tor', updateTime: new Date().toISOString(), side: 'POSITION_RESOLUTION_SIDE_LONG',
+      beforePosition: { netPositionDecimal: '20', cost: amount(11), realized: amount(0), marketMetadata: { title: 'Bruins vs Maple Leafs', outcome: 'Bruins' } },
+      afterPosition: { netPositionDecimal: '0', realized: amount(9) },
+    } }] });
+    if (u.pathname === '/v1/markets/nba-bos-nyk/bbo') return send({ marketData: { bestBid: amount(0.55), bestAsk: amount(0.59), currentPx: amount(0.5) } });
+    res.writeHead(404); res.end('{}');
+  });
+  await new Promise((r) => srv.listen(0, r));
+  process.env.POLYMARKET_BASE = process.env.POLYMARKET_GATEWAY = `http://127.0.0.1:${srv.address().port}`;
+  delete require.cache[require.resolve('../lib/polymarket')];
+  const { PolymarketUS } = require('../lib/polymarket');
+  try {
+    const pm = new PolymarketUS('pm-1', secret);
+    const lines = await pm.bets();
+    assert.deepStrictEqual(lines.map((l) => [l.text, l.side, l.result]), [
+      ['Celtics vs Knicks · Celtics · 25 for $14, pays $25', 'yes', null],
+      ['Bills vs Chiefs · not Bills · 10 for $4, pays $10', 'no', null],
+      ['Bruins vs Maple Leafs · Bruins · paid $20 on $11', 'yes', 'won'],
+    ]);
+    assert.ok(seen.some((x) => x.includes('types=ACTIVITY_TYPE_POSITION_RESOLUTION')));
+    assert.ok(Math.abs(await pm.price('nba-bos-nyk') - 0.57) < 1e-9);
+    assert.ok(seen.includes('P /v1/markets/nba-bos-nyk/bbo'), 'prices are public reads');
+    await assert.rejects(new PolymarketUS('wrong', secret).bets(), /refused the key/);
+    assert.throws(() => new PolymarketUS('pm-1', 'bm90IGEga2V5'), /secret key/);
+  } finally {
+    srv.close();
+    delete process.env.POLYMARKET_BASE; delete process.env.POLYMARKET_GATEWAY;
+  }
+});
