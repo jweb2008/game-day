@@ -18,6 +18,7 @@ const espnPreview = require('./lib/preview-espn');
 const { LEAGUES, SPORTS, league: leagueInfo } = require('./lib/leagues');
 const { cleanPick, describe: describePick, grade: gradePick } = require('./lib/bets');
 const { Kalshi } = require('./lib/kalshi');
+const { PolymarketUS } = require('./lib/polymarket');
 
 // The sport for a league key: your teams' leagues first, then the calendar's catalog.
 function sportOf(lg) {
@@ -1338,7 +1339,7 @@ let bets = { lines: [], at: null };
 try { bets = { lines: [], ...JSON.parse(fs.readFileSync(BETS_FILE, 'utf8')) }; } catch {}
 
 // A line is free text, a bet picked from a game (DraftKings or another book: graded from the final
-// score), or a Kalshi position (source "kalshi", replaced on every sync).
+// score), or a Kalshi or Polymarket position (source "kalshi" / "polymarket", replaced on every sync).
 function cleanBets(lines) {
   return (Array.isArray(lines) ? lines : [])
     .map((l) => (typeof l === 'string' ? { text: l } : l || {}))
@@ -1347,7 +1348,7 @@ function cleanBets(lines) {
       const pick = cleanPick(l);
       if (pick) return { ...pick, text: describePick(pick).slice(0, MAX_BET_CHARS), result };
       const out = { text: String(l.text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_BET_CHARS), result };
-      if (l.source === 'kalshi') Object.assign(out, { source: 'kalshi', book: 'Kalshi', ref: String(l.ref || '').slice(0, 80), stake: Number(l.stake) || 0, toWin: Number(l.toWin) || 0, side: l.side === 'no' ? 'no' : 'yes', contracts: Number(l.contracts) || 0 });
+      if (EXCHANGES[l.source]) Object.assign(out, { source: l.source, book: EXCHANGES[l.source].name, ref: String(l.ref || '').slice(0, 80), stake: Number(l.stake) || 0, toWin: Number(l.toWin) || 0, side: l.side === 'no' ? 'no' : 'yes', contracts: Number(l.contracts) || 0 });
       return out;
     })
     .filter((l) => l.text)
@@ -1369,73 +1370,82 @@ async function gradeBets() {
   if (changed) saveBets(lines, { keepAt: true });
 }
 
-// ---- Kalshi --------------------------------------------------------------
+// ---- Kalshi and Polymarket ---------------------------------------------------
 // With a key set on the status page, open positions and results from the last 36 hours scroll with
-// the bets, refreshed every minute. Read only. The key stays on this box (kalshi-key.pem).
-const KALSHI_KEY_FILE = path.join(ROOT, 'kalshi-key.pem');
-let kalshi = null;
-const kalshiStatus = { lastSync: null, error: null, count: 0 };
-function startKalshi() {
-  kalshi = null;
-  const k = config.kalshi || {};
-  if (!k.keyId || !fs.existsSync(KALSHI_KEY_FILE)) return;
-  try { kalshi = new Kalshi(k.keyId, fs.readFileSync(KALSHI_KEY_FILE, 'utf8')); }
-  catch (err) { kalshiStatus.error = err.message; }
+// the bets, refreshed every minute. Read only: neither client can place an order. Each key stays
+// on this box (kalshi-key.pem / polymarket-key.txt, mode 600, outside git); config.local.json keeps
+// only the key ID.
+const EXCHANGES = {
+  kalshi: { name: 'Kalshi', file: path.join(ROOT, 'kalshi-key.pem'), make: (id, secret) => new Kalshi(id, secret) },
+  polymarket: { name: 'Polymarket', file: path.join(ROOT, 'polymarket-key.txt'), make: (id, secret) => new PolymarketUS(id, secret) },
+};
+const exchange = Object.fromEntries(Object.keys(EXCHANGES).map((k) => [k, { client: null, status: { lastSync: null, error: null, count: 0 } }]));
+const fromExchange = (l) => !!EXCHANGES[l.source];
+function startExchange(src) {
+  const ex = exchange[src], def = EXCHANGES[src];
+  ex.client = null;
+  const k = config[src] || {};
+  if (!k.keyId || !fs.existsSync(def.file)) return;
+  try { ex.client = def.make(k.keyId, fs.readFileSync(def.file, 'utf8')); }
+  catch (err) { ex.status.error = err.message; }
 }
-async function syncKalshi() {
-  if (!kalshi) return;
+async function syncExchange(src) {
+  const ex = exchange[src];
+  if (!ex.client) return;
   try {
-    const fresh = await kalshi.bets();
-    kalshiStatus.lastSync = new Date().toISOString(); kalshiStatus.error = null; kalshiStatus.count = fresh.length;
-    const mine = bets.lines.filter((l) => l.source !== 'kalshi');
-    const before = JSON.stringify(bets.lines.filter((l) => l.source === 'kalshi'));
+    const fresh = await ex.client.bets();
+    Object.assign(ex.status, { lastSync: new Date().toISOString(), error: null, count: fresh.length });
+    const others = bets.lines.filter((l) => l.source !== src);
+    const before = JSON.stringify(bets.lines.filter((l) => l.source === src));
     const after = cleanBets(fresh);
-    if (JSON.stringify(after) !== before) saveBets([...mine, ...after], { keepAt: true });
+    if (JSON.stringify(after) !== before) saveBets([...others, ...after], { keepAt: true });
   } catch (err) {
-    if (kalshiStatus.error !== err.message) console.error('kalshi:', err.message);
-    kalshiStatus.error = err.message;
+    if (ex.status.error !== err.message) console.error(`${src}:`, err.message);
+    ex.status.error = err.message;
   }
 }
-// Chance for each open Kalshi bet: the market's price, read every 20 seconds and kept 15 minutes,
+const syncExchanges = () => Promise.all(Object.keys(EXCHANGES).map(syncExchange));
+
+// Chance for each open market bet: the market's price, read every 20 seconds and kept 15 minutes,
 // so the screens can show the price from as far back as the TV delay (a price jump never gives a
 // goal away before the stream shows it).
-const kalshiPrices = new Map(); // ticker -> [{ t, yes }]
-async function readKalshiPrices() {
-  if (!kalshi) return;
+const marketPrices = new Map(); // "source:ref" -> [{ t, yes }]
+async function readMarketPrices() {
   const now = Date.now();
   for (const l of bets.lines) {
-    if (l.source !== 'kalshi' || l.result || !l.ref) continue;
+    const ex = exchange[l.source];
+    if (!ex || !ex.client || l.result || !l.ref) continue;
     let yes;
-    try { yes = await kalshi.price(l.ref); } catch { continue; }
+    try { yes = await ex.client.price(l.ref); } catch { continue; }
     if (yes == null) continue;
-    const hist = (kalshiPrices.get(l.ref) || []).filter((x) => now - x.t < 15 * 60 * 1000);
+    const key = `${l.source}:${l.ref}`;
+    const hist = (marketPrices.get(key) || []).filter((x) => now - x.t < 15 * 60 * 1000);
     hist.push({ t: now, yes });
-    kalshiPrices.set(l.ref, hist);
+    marketPrices.set(key, hist);
   }
-  for (const k of kalshiPrices.keys()) if (!bets.lines.some((l) => l.ref === k && !l.result)) kalshiPrices.delete(k);
+  for (const k of marketPrices.keys()) if (!bets.lines.some((l) => `${l.source}:${l.ref}` === k && !l.result)) marketPrices.delete(k);
 }
-function kalshiPriceAt(ref, at) {
-  const hist = kalshiPrices.get(ref) || [];
+function priceAt(key, at) {
   let pick = null;
-  for (const x of hist) if (x.t <= at) pick = x;
+  for (const x of marketPrices.get(key) || []) if (x.t <= at) pick = x;
   return pick ? pick.yes : null;
 }
-// The sheet as the screens get it: open Kalshi bets carry their chance and what they're worth now.
+// The sheet as the screens get it: open market bets carry their chance and what they're worth now.
 function betsForScreens() {
   const at = Date.now() - (Number(config.delaySeconds) || 0) * 1000;
   return bets.lines.map((l) => {
-    if (l.source !== 'kalshi' || l.result) return l;
-    const yes = kalshiPriceAt(l.ref, at);
+    if (!fromExchange(l) || l.result) return l;
+    const yes = priceAt(`${l.source}:${l.ref}`, at);
     if (yes == null) return l;
     const chance = l.side === 'no' ? 1 - yes : yes;
     return { ...l, chance: Math.round(chance * 1000) / 1000, value: Math.round(chance * (l.contracts || 0) * 100) / 100 };
   });
 }
 
-startKalshi();
-setInterval(() => { readKalshiPrices().catch(() => {}); }, 20 * 1000);
-setInterval(() => { syncKalshi(); gradeBets().catch((err) => console.error('bet grading:', err.message)); }, 60 * 1000);
-setTimeout(() => { syncKalshi(); gradeBets().catch(() => {}); }, 5000);
+Object.keys(EXCHANGES).forEach(startExchange);
+setInterval(() => { readMarketPrices().catch(() => {}); }, 20 * 1000);
+setInterval(() => { syncExchanges(); gradeBets().catch((err) => console.error('bet grading:', err.message)); }, 60 * 1000);
+setTimeout(() => { syncExchanges(); gradeBets().catch(() => {}); }, 5000);
 
 function saveBets(lines, { keepAt } = {}) {
   bets = { lines: cleanBets(lines), at: keepAt && bets.at ? bets.at : new Date().toISOString() };
@@ -1780,8 +1790,8 @@ const server = http.createServer((req, res) => {
   // Betting sheet: GET it, POST {lines: ["Bills -3.5", ...]} to replace it, POST ?line=0&result=won|lost|push|none
   // to mark one bet, DELETE to clear it.
   if (url.pathname === '/api/bets' && req.method === 'GET') return json(res, 200, { ...bets, lines: betsForScreens() });
-  // DELETE clears your own bets; Kalshi's stay while it's connected (they come back on the next sync).
-  if (url.pathname === '/api/bets' && req.method === 'DELETE') return json(res, 200, saveBets(bets.lines.filter((l) => l.source === 'kalshi')));
+  // DELETE clears your own bets; Kalshi's and Polymarket's stay while connected (they come back on the next sync).
+  if (url.pathname === '/api/bets' && req.method === 'DELETE') return json(res, 200, saveBets(bets.lines.filter(fromExchange)));
   // Add one bet (a pick from a game, or a line of text) to the end of the sheet.
   if (url.pathname === '/api/bets/add' && req.method === 'POST') {
     readJsonBody(req)
@@ -1796,37 +1806,43 @@ const server = http.createServer((req, res) => {
   // Remove one line (?line=3).
   if (url.pathname === '/api/bets/remove' && req.method === 'POST') {
     const i = Number(url.searchParams.get('line'));
-    if (!bets.lines[i] || bets.lines[i].source === 'kalshi') return json(res, 404, { error: 'no bet of yours on that line' });
+    if (!bets.lines[i] || fromExchange(bets.lines[i])) return json(res, 404, { error: 'no bet of yours on that line' });
     return json(res, 200, saveBets(bets.lines.filter((_, j) => j !== i)));
   }
 
-  // Kalshi: GET the connection, POST {keyId, pem} to connect (checked with one read before it's
-  // kept), DELETE to disconnect. The key is never sent back.
-  if (url.pathname === '/api/kalshi' && req.method === 'GET') {
-    return json(res, 200, { connected: !!kalshi, keyId: kalshi ? kalshi.keyId.slice(0, 8) + '…' : null, ...kalshiStatus });
-  }
-  if (url.pathname === '/api/kalshi' && req.method === 'POST') {
-    readJsonBody(req, 64 * 1024)
-      .then(async (b) => {
-        const k = new Kalshi(b.keyId, String(b.pem || ''));
-        await k.get('/portfolio/balance'); // proves the key works before it's saved
-        fs.writeFileSync(KALSHI_KEY_FILE, String(b.pem), { mode: 0o600 });
-        config.kalshi = { keyId: k.keyId };
-        saveLocal({ kalshi: config.kalshi });
-        kalshiStatus.error = null;
-        startKalshi();
-        await syncKalshi();
-        json(res, 200, { connected: !!kalshi, keyId: kalshi ? kalshi.keyId.slice(0, 8) + '…' : null, ...kalshiStatus });
-      })
-      .catch((err) => json(res, 400, { error: err.message }));
-    return;
-  }
-  if (url.pathname === '/api/kalshi' && req.method === 'DELETE') {
-    fs.rmSync(KALSHI_KEY_FILE, { force: true });
-    config.kalshi = null; saveLocal({ kalshi: null });
-    kalshi = null; Object.assign(kalshiStatus, { lastSync: null, error: null, count: 0 });
-    saveBets(bets.lines.filter((l) => l.source !== 'kalshi'));
-    return json(res, 200, { connected: false });
+  // Kalshi and Polymarket: GET the connection, POST {keyId, pem} (Kalshi's key file) or
+  // {keyId, secret} (Polymarket's secret key) to connect, checked with one read before it's kept;
+  // DELETE to disconnect. The key is never sent back.
+  const exMatch = url.pathname.match(/^\/api\/(kalshi|polymarket)$/);
+  if (exMatch) {
+    const src = exMatch[1], ex = exchange[src], def = EXCHANGES[src];
+    const view = () => ({ connected: !!ex.client, keyId: ex.client ? ex.client.keyId.slice(0, 8) + '…' : null, ...ex.status });
+    if (req.method === 'GET') return json(res, 200, view());
+    if (req.method === 'POST') {
+      readJsonBody(req, 64 * 1024)
+        .then(async (b) => {
+          const secret = String(b.pem || b.secret || '').trim();
+          const client = def.make(b.keyId, secret);
+          await client.check(); // proves the key works before it's saved
+          fs.writeFileSync(def.file, secret + '\n', { mode: 0o600 });
+          config[src] = { keyId: client.keyId };
+          saveLocal({ [src]: config[src] });
+          ex.status.error = null;
+          startExchange(src);
+          await syncExchange(src);
+          readMarketPrices().catch(() => {});
+          json(res, 200, view());
+        })
+        .catch((err) => json(res, 400, { error: err.message }));
+      return;
+    }
+    if (req.method === 'DELETE') {
+      fs.rmSync(def.file, { force: true });
+      config[src] = null; saveLocal({ [src]: null });
+      ex.client = null; Object.assign(ex.status, { lastSync: null, error: null, count: 0 });
+      saveBets(bets.lines.filter((l) => l.source !== src));
+      return json(res, 200, view());
+    }
   }
   if (url.pathname === '/api/bets' && req.method === 'POST') {
     if (url.searchParams.has('line')) {
@@ -1834,14 +1850,14 @@ const server = http.createServer((req, res) => {
       const result = String(url.searchParams.get('result') || '').toLowerCase();
       if (!bets.lines[i]) return json(res, 404, { error: 'no bet on that line' });
       if (result !== 'none' && !BET_RESULTS.includes(result)) return json(res, 400, { error: 'result must be won, lost, push or none' });
-      if (bets.lines[i].source === 'kalshi') return json(res, 400, { error: 'Kalshi results come from Kalshi' });
+      if (fromExchange(bets.lines[i])) return json(res, 400, { error: `${bets.lines[i].book} results come from ${bets.lines[i].book}` });
       const lines = bets.lines.map((l, j) => (j === i ? { ...l, result: result === 'none' ? null : result } : l));
       return json(res, 200, saveBets(lines));
     }
-    // The sheet's text box: replaces your typed lines, and keeps picked bets and Kalshi's.
+    // The sheet's text box: replaces your typed lines, and keeps picked bets and market ones.
     readJsonBody(req)
       .then((b) => {
-        const structured = (l) => l.gameId || l.source === 'kalshi';
+        const structured = (l) => l.gameId || fromExchange(l);
         return json(res, 200, saveBets([...bets.lines.filter(structured), ...cleanBets(b.lines).filter((l) => !structured(l))]));
       })
       .catch((err) => json(res, 400, { error: err.message }));

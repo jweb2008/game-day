@@ -134,3 +134,55 @@ test('Kalshi price: midpoint of bid and ask, else the last trade', async () => {
     assert.strictEqual(await k.price('B'), 0.42);
   } finally { srv.close(); delete process.env.KALSHI_BASE; }
 });
+
+test('Polymarket US: signed reads, open positions, resolved results, price (mock server)', async () => {
+  const seed = crypto.randomBytes(32);
+  const secret = seed.toString('base64');
+  const { loadSecret } = require('../lib/polymarket');
+  const pub = crypto.createPublicKey(loadSecret(secret));
+  const seen = [];
+  const amount = (v) => ({ value: String(v), currency: 'USD' });
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    const send = (o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+    const sig = req.headers['x-pm-signature'];
+    if (sig) {
+      const ok = crypto.verify(null, Buffer.from(`${req.headers['x-pm-timestamp']}GET${u.pathname}`), pub, Buffer.from(sig, 'base64'));
+      if (!ok || req.headers['x-pm-access-key'] !== 'pm-1') { res.writeHead(401); return res.end('{}'); }
+    }
+    seen.push(`${sig ? 'S' : 'P'} ${u.pathname}${u.search}`);
+    if (u.pathname === '/v1/portfolio/positions') return send({ positions: {
+      'nba-bos-nyk': { netPositionDecimal: '25', cost: amount(14), expired: false, marketMetadata: { slug: 'nba-bos-nyk', title: 'Celtics vs Knicks', outcome: 'Celtics' } },
+      'nfl-buf-kc': { netPositionDecimal: '-10', cost: amount(4), expired: false, marketMetadata: { title: 'Bills vs Chiefs', outcome: 'Bills' } },
+      'old': { netPositionDecimal: '5', cost: amount(1), expired: true, marketMetadata: {} },
+    }, eof: true });
+    if (u.pathname === '/v1/portfolio/activities') return send({ activities: [{ type: 'ACTIVITY_TYPE_POSITION_RESOLUTION', positionResolution: {
+      marketSlug: 'nhl-bos-tor', updateTime: new Date().toISOString(), side: 'POSITION_RESOLUTION_SIDE_LONG',
+      beforePosition: { netPositionDecimal: '20', cost: amount(11), realized: amount(0), marketMetadata: { title: 'Bruins vs Maple Leafs', outcome: 'Bruins' } },
+      afterPosition: { netPositionDecimal: '0', realized: amount(9) },
+    } }] });
+    if (u.pathname === '/v1/markets/nba-bos-nyk/bbo') return send({ marketData: { bestBid: amount(0.55), bestAsk: amount(0.59), currentPx: amount(0.5) } });
+    res.writeHead(404); res.end('{}');
+  });
+  await new Promise((r) => srv.listen(0, r));
+  process.env.POLYMARKET_BASE = process.env.POLYMARKET_GATEWAY = `http://127.0.0.1:${srv.address().port}`;
+  delete require.cache[require.resolve('../lib/polymarket')];
+  const { PolymarketUS } = require('../lib/polymarket');
+  try {
+    const pm = new PolymarketUS('pm-1', secret);
+    const lines = await pm.bets();
+    assert.deepStrictEqual(lines.map((l) => [l.text, l.side, l.result]), [
+      ['Celtics vs Knicks · Celtics · 25 for $14, pays $25', 'yes', null],
+      ['Bills vs Chiefs · not Bills · 10 for $4, pays $10', 'no', null],
+      ['Bruins vs Maple Leafs · Bruins · paid $20 on $11', 'yes', 'won'],
+    ]);
+    assert.ok(seen.some((x) => x.includes('types=ACTIVITY_TYPE_POSITION_RESOLUTION')));
+    assert.ok(Math.abs(await pm.price('nba-bos-nyk') - 0.57) < 1e-9);
+    assert.ok(seen.includes('P /v1/markets/nba-bos-nyk/bbo'), 'prices are public reads');
+    await assert.rejects(new PolymarketUS('wrong', secret).bets(), /refused the key/);
+    assert.throws(() => new PolymarketUS('pm-1', 'bm90IGEga2V5'), /secret key/);
+  } finally {
+    srv.close();
+    delete process.env.POLYMARKET_BASE; delete process.env.POLYMARKET_GATEWAY;
+  }
+});

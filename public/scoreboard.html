@@ -1417,9 +1417,10 @@
     found.sort((a, b) => both(b) - both(a) || (rank[a.state] ?? 3) - (rank[b.state] ?? 3));
     return found[0] || null;
   }
-  // The ticker tag says where the bet is: KALSHI, DK for DraftKings, FD, MGM, else BET.
+  // The ticker tag says where the bet is: KALSHI, POLY, DK for DraftKings, FD, MGM, else BET.
   function betTag(b) {
     if (b.source === 'kalshi') return 'KALSHI';
+    if (b.source === 'polymarket') return 'POLY';
     return ({ DraftKings: 'DK', FanDuel: 'FD', BetMGM: 'MGM' })[b.book] || 'BET';
   }
   // How an open bet is doing: progress against the score the screen shows, and a chance pill
@@ -1428,7 +1429,7 @@
   function betLive(b, g) {
     if (params.get('betodds') === '0' || !window.BetOdds) return '';
     let prog = null, ch = null;
-    if (b.source === 'kalshi') {
+    if (b.source === 'kalshi' || b.source === 'polymarket') {
       ch = b.chance ?? null;
       if (b.value != null && b.stake) prog = `worth $${b.value.toFixed(2).replace(/\.00$/, '')}`;
     } else if (b.gameId && g && String(g.id) === String(b.gameId)) {
