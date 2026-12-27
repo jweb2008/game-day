@@ -51,7 +51,7 @@ function saveLocal(patch) {
 const config = loadConfig();
 require('./lib/pwhl').configure(config.pwhl);
 // A team's key: what its game, slot, follow switch and events go by. It's the abbreviation unless two
-// of your teams share one (the Bruins and the Boston Fleet are both BOS), then the team sets "key".
+// of your teams share one (the Bruins, the Boston Fleet and the Celtics are all BOS), then the team sets "key".
 const keyOf = (t) => t.key || t.abbr;
 const teamByKey = (k) => config.teams.find((t) => keyOf(t) === k) || null;
 const abbrOfKey = (k) => (teamByKey(k) || {}).abbr || k;
@@ -1169,6 +1169,9 @@ function tickInner() {
     for (const ev of diffGame(base.game, game)) {
       const event = { ...ev, follow: abbr, game: game.id, league: game.league, at: new Date().toISOString() };
       if (ev.type === 'score') { event.kind = scoreKind(ev, game); event.play = scoringPlayFor(game, ev); }
+      // Basketball and baseball: a single basket or run is not an event. It would set off the lights
+      // all night and push everything else out of the recent events list.
+      if (event.kind === 'point') continue;
       const cheer = cheerTeams(abbr, game);
       const who = ev.type === 'score' ? ev.team : ev.type === 'final' ? ev.winner : ev.type === 'third' ? ev.offense : cheer[0];
       event.cheerTeams = cheer;

@@ -34,6 +34,13 @@
       "abbr": "BOS",
       "key": "FLEET",
       "name": "Fleet"
+    },
+    {
+      "league": "nba",
+      "sport": "basketball",
+      "abbr": "BOS",
+      "key": "CELTICS",
+      "name": "Celtics"
     }
   ]
 }
