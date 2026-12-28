@@ -122,7 +122,8 @@ up about when the broadcast runs its first replay: `scorerCardSeconds` after the
 It stays up for 12 seconds (`?cardsecs=` on a screen). It goes to the screens only. Home Assistant
 already got the score. Test buttons use your team's most recent real scorer when there is one.
 Football and hockey team TVs list the scoring plays so far under the team stats (newest first, never
-ahead of the delayed score). Football TVs also show timeouts left under the score.
+ahead of the delayed score). Football and NBA TVs also show timeouts left under the score
+(ESPN doesn't send them for college basketball).
 
 ## Delay by stream and sport
 

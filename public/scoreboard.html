@@ -220,6 +220,7 @@
   .sd-ball.on { opacity: 1; }
   /* Timeouts left: one pip each, used ones hollow. */
   .sd-to { display: flex; justify-content: center; align-items: center; gap: 1.6vmin; margin-top: 1vmin; font-size: 3vmin; letter-spacing: .3vmin; text-transform: uppercase; color: var(--muted); }
+  .sd-to[hidden] { display: none; }
   .sd-to i { width: 6vmin; height: 1.6vmin; border-radius: 1vmin; background: #f5f3ee; }
   .sd-to i.used { background: transparent; box-shadow: inset 0 0 0 .3vmin rgba(255,255,255,.35); }
   /* Scoring plays, newest first, under the team stats. */
@@ -1563,9 +1564,11 @@
     }
     sd('.sd-ball').classList.toggle('on', g.state === 'in' && !!g.possession && g.possession === t.id);
     const to = sd('.sd-to');
-    const left = g.state === 'in' && g.timeouts && /nfl|football|cfl|ufl/.test(g.league) ? g.timeouts[sideView] : null;
+    // Football has three a half, the NBA seven a game. No other sport shows them.
+    const slots = /nfl|football|cfl|ufl/.test(g.league) ? 3 : g.league === 'nba' ? 7 : 0;
+    const left = g.state === 'in' && g.timeouts && slots ? g.timeouts[sideView] : null;
     to.hidden = !Number.isFinite(left);
-    if (Number.isFinite(left)) to.innerHTML = 'TO ' + [0, 1, 2].map((i) => `<i${i < left ? '' : ' class="used"'}></i>`).join('');
+    if (Number.isFinite(left)) to.innerHTML = 'TO ' + Array.from({ length: slots }, (_, i) => `<i${i < left ? '' : ' class="used"'}></i>`).join('');
     const flag = sd('.sd-flag');
     flag.className = 'sd-flag' + (won ? ' win' : '');
     flag.textContent = won ? 'Win' : lost ? 'Final' : '';
