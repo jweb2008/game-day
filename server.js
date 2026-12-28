@@ -12,7 +12,7 @@ const { fetchNhlScores, NhlOverlay, espnAbbr } = require('./lib/nhl');
 const { fetchNhlGames, fetchPlayByPlay, NhlBoardFeed, stillThere, goalFlash, penaltyFlash, periodFlash, finalFlash } = require('./lib/nhlboard');
 const nhlOverlay = new NhlOverlay();
 const { fetchSummary, fetchGamelog, fetchStandings, pickStats } = require('./lib/stats');
-const { pickScoring, pickStars, pickBox, pickStandings, pickLastFive, pickMatchup, pickForm, pickLeaders, pickPeople, pickDrives } = require('./lib/summary');
+const { pickScoring, pickTimeouts, pickStars, pickBox, pickStandings, pickLastFive, pickMatchup, pickForm, pickLeaders, pickPeople, pickDrives } = require('./lib/summary');
 const preview = require('./lib/preview');
 const espnPreview = require('./lib/preview-espn');
 const { LEAGUES, SPORTS, league: leagueInfo } = require('./lib/leagues');
@@ -495,6 +495,7 @@ function readSummary(summary, game) {
     records: game.state === 'pre' ? espnPreview.pickRecords(summary) : null,
     drives: /football|nfl|cfl|ufl/.test(game.league) ? pickDrives(summary, people) : null,
     scoring: pickScoring(summary, game, people, sportPath),
+    timeouts: game.league === 'nba' ? pickTimeouts(summary) : null,
   };
 }
 
@@ -678,6 +679,7 @@ async function addStats(games) {
     // Upcoming games: the next five for each team before this game, the very next one after it.
     if (game.state === 'pre' || game.state === 'post') await addUpcoming(game, game.state === 'post' ? await standingsFor(game.league) : game.standings);
     if (game.state === 'post' && extra.stars && extra.stars.length) game.stars = extra.stars;
+    if (game.state === 'in' && extra.timeouts) game.timeouts = extra.timeouts;
     if (game.state === 'in' && extra.drives) game.drives = extra.drives;
     if (game.state === 'post' && extra.drives) game.drives = { lastScore: extra.drives.lastScore };
   }
