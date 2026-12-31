@@ -24,7 +24,8 @@
   .num { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #252a33; font-weight: 700; color: var(--muted); }
   .slot.now .num { background: var(--accent); color: #fff; }
   .g { min-width: 0; }
-  .teams { display: flex; align-items: center; gap: 6px; font-weight: 600; flex-wrap: wrap; }
+  .teams { display: flex; align-items: center; gap: 6px; font-weight: 600; flex-wrap: wrap; row-gap: 0; }
+  .teams .side { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
   .teams img { width: 22px; height: 22px; object-fit: contain; flex: none; }
   .teams .sc { font-variant-numeric: tabular-nums; }
   .teams .at { color: var(--muted); font-weight: 400; }
@@ -85,7 +86,7 @@
   function gameHTML(g) {
     let teams;
     if (g.away && g.home) {
-      const side = (t) => `${t.logo ? `<img src="${esc(t.logo)}" alt="" onerror="this.remove()">` : ''}${esc(t.abbr || t.name)}${g.state !== 'pre' && t.score != null ? ` <span class="sc">${t.score}</span>` : ''}`;
+      const side = (t) => `<span class="side">${t.logo ? `<img src="${esc(t.logo)}" alt="" onerror="this.remove()">` : ''}${esc(t.abbr || t.name)}${g.state !== 'pre' && t.score != null ? ` <span class="sc">${t.score}</span>` : ''}</span>`;
       teams = `${side(g.away)} <span class="at">at</span> ${side(g.home)}`;
     } else teams = esc(g.name || g.label);
     return `<div class="teams">${teams}</div><div class="meta">${when(g)}<span>${esc(g.label)}</span>${g.following === false ? '<span class="pill off">Follow switch off</span>' : ''}</div>`;
