@@ -155,12 +155,15 @@ test('Polymarket US: signed reads, open positions, resolved results, price (mock
       'nba-bos-nyk': { netPositionDecimal: '25', cost: amount(14), expired: false, marketMetadata: { slug: 'nba-bos-nyk', title: 'Celtics vs Knicks', outcome: 'Celtics' } },
       'nfl-buf-kc': { netPositionDecimal: '-10', cost: amount(4), expired: false, marketMetadata: { title: 'Bills vs Chiefs', outcome: 'Bills' } },
       'old': { netPositionDecimal: '5', cost: amount(1), expired: true, marketMetadata: {} },
+      'crossd-87a5b2543707e028': { netPositionDecimal: '47.68', cost: amount(5), marketMetadata: { slug: 'crossd-87a5b2543707e028', title: '', outcome: 'Yes' } },
+      'nhl-bos-tor-2026-12-31': { netPositionDecimal: '10', cost: amount(6), marketMetadata: { outcome: 'Yes' } },
     }, eof: true });
     if (u.pathname === '/v1/portfolio/activities') return send({ activities: [{ type: 'ACTIVITY_TYPE_POSITION_RESOLUTION', positionResolution: {
       marketSlug: 'nhl-bos-tor', updateTime: new Date().toISOString(), side: 'POSITION_RESOLUTION_SIDE_LONG',
       beforePosition: { netPositionDecimal: '20', cost: amount(11), realized: amount(0), marketMetadata: { title: 'Bruins vs Maple Leafs', outcome: 'Bruins' } },
       afterPosition: { netPositionDecimal: '0', realized: amount(9) },
     } }] });
+    if (u.pathname === '/v1/market/slug/nhl-bos-tor-2026-12-31') return send({ market: { question: 'Bruins vs. Maple Leafs', marketSides: [{ long: true, description: 'Bruins' }, { long: false, description: 'Maple Leafs' }] } });
     if (u.pathname === '/v1/markets/nba-bos-nyk/bbo') return send({ marketData: { bestBid: amount(0.55), bestAsk: amount(0.59), currentPx: amount(0.5) } });
     res.writeHead(404); res.end('{}');
   });
@@ -174,9 +177,12 @@ test('Polymarket US: signed reads, open positions, resolved results, price (mock
     assert.deepStrictEqual(lines.map((l) => [l.text, l.side, l.result]), [
       ['Celtics vs Knicks · Celtics · 25 for $14, pays $25', 'yes', null],
       ['Bills vs Chiefs · not Bills · 10 for $4, pays $10', 'no', null],
+      ['Parlay · Yes · 47.68 for $5, pays $47.68', 'yes', null],
+      ['Bruins vs. Maple Leafs · Bruins · 10 for $6, pays $10', 'yes', null],
       ['Bruins vs Maple Leafs · Bruins · paid $20 on $11', 'yes', 'won'],
     ]);
     assert.ok(seen.some((x) => x.includes('types=ACTIVITY_TYPE_POSITION_RESOLUTION')));
+    assert.ok(!lines.some((l) => /87a5b2543707e028/.test(l.text)), 'never shows a market ID code');
     assert.ok(Math.abs(await pm.price('nba-bos-nyk') - 0.57) < 1e-9);
     assert.ok(seen.includes('P /v1/markets/nba-bos-nyk/bbo'), 'prices are public reads');
     await assert.rejects(new PolymarketUS('wrong', secret).bets(), /refused the key/);
