@@ -338,7 +338,7 @@
   /* Hockey box score on the team screens */
   .bx { margin: 2.4vmin 5vmin 0; color: #f5f3ee; display: flex; flex-direction: column; }
   .bx-row { display: grid; grid-template-columns: 1fr repeat(5, 10.5vmin); column-gap: .6vmin; align-items: baseline; font-size: 4.6vmin; padding: 1vmin 0; border-bottom: .25vmin solid rgba(255,255,255,.07); }
-  .bx.four .bx-row { grid-template-columns: 1fr repeat(3, 10.5vmin) 14vmin; }
+  .bx.hoops .bx-row { grid-template-columns: minmax(0, 1fr) var(--bx-cols); }
   .bx-row span { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bx-row span small { display: inline-block; width: 6.5vmin; color: var(--muted); font-weight: 500; font-size: 3.6vmin; }
   .bx-row b { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -1783,11 +1783,14 @@
     const hockey = /hockey|nhl/.test(g.league), hoops = /basketball|nba|wnba|nba-development/.test(g.league), baseball = /baseball|mlb|softball/.test(g.league);
     // Each sport's own columns, read by ESPN's column label.
     const COLS = hockey ? [['G', 'G'], ['A', 'A'], ['PTS', 'P'], ['SOG', 'SOG'], ['+/-', '+/-']]
-      : hoops ? [['PTS', 'PTS'], ['REB', 'REB'], ['AST', 'AST'], ['FG', 'FG'], ...(g.league === 'nba' ? [] : [['+/-', '+/-']])] // no plus/minus for the NBA
+      : hoops ? [['PTS', 'PTS'], ['FG', 'FG'], ['3PT', '3PT'], ['REB', 'REB'], ['AST', 'AST'], ...(g.league === 'nba' ? [] : [['+/-', '+/-']])] // no plus/minus for the NBA
       : baseball ? [['AB', 'AB'], ['R', 'R'], ['H', 'H'], ['RBI', 'RBI'], ['HR', 'HR']]
       : [];
     const val = (p, l) => (p.s && p.s[l] != null ? p.s[l] : l === 'SOG' ? p.SOG : l === 'PTS' ? p.PTS : l === '+/-' ? p.PM : p[l]);
     const cols = COLS.filter(([l]) => b.skaters.some((p) => val(p, l) != null && val(p, l) !== ''));
+    // Basketball: narrow columns for the counts, wider ones for made-attempted (11-20, 4-12), so 3PT fits beside the names.
+    const wide = { FG: 13, '3PT': 11.5 };
+    const grid = hoops ? ` style="--bx-cols:${cols.map(([l]) => `${wide[l] || 8.8}vmin`).join(' ')}"` : '';
     const title = hockey ? 'skaters' : baseball ? 'batting' : 'players';
     const head = `<div class="bx-row head"><span>${esc(t.abbr)} ${title}</span>${cols.map(([, h]) => `<b>${h}</b>`).join('')}</div>`;
     const rows = b.skaters.slice(0, 14).map((p) => `<div class="bx-row${p.dnp ? ' dnp' : ''}"><span>${p.jersey ? `<small>${esc(p.jersey)}</small>` : ''}${esc(p.short || p.name)}</span>` +
@@ -1795,7 +1798,7 @@
     const gk = (b.goalies || []).map((p) => `<div class="bx-goalie"><span>${esc(p.short || p.name)}</span><b>${esc(p.SV ?? '')}/${esc(p.SA ?? '')}</b><small>${p.SVP != null ? esc(p.SVP) + ' SV%' : ''}</small></div>`).join('');
     const pit = (b.pitchers || []).filter((p) => !p.dnp).map((p) => `<div class="bx-goalie"><span>${esc(p.short || p.name)}</span><b>${esc(p.s.IP ?? '')} IP</b><small>${esc([p.s.H != null && `${p.s.H} H`, p.s.ER != null && `${p.s.ER} ER`, p.s.K != null && `${p.s.K} K`].filter(Boolean).join(' · '))}</small></div>`).join('');
     const top = gk || pit;
-    return `<div class="bx${COLS.length === 4 ? ' four' : ''}">${top ? `<div class="bx-gk">${top}</div>` : ''}${head}${rows}</div>`;
+    return `<div class="bx${hoops ? ' hoops' : ''}"${grid}>${top ? `<div class="bx-gk">${top}</div>` : ''}${head}${rows}</div>`;
   }
 
 
