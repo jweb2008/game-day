@@ -24,7 +24,7 @@
   .num { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #252a33; font-weight: 700; color: var(--muted); }
   .slot.now .num { background: var(--accent); color: #fff; }
   .g { min-width: 0; }
-  .teams { display: flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .teams { display: flex; align-items: center; gap: 6px; font-weight: 600; flex-wrap: wrap; }
   .teams img { width: 22px; height: 22px; object-fit: contain; flex: none; }
   .teams .sc { font-variant-numeric: tabular-nums; }
   .teams .at { color: var(--muted); font-weight: 400; }
@@ -42,6 +42,14 @@
   .pinbar { display: flex; align-items: center; gap: 10px; background: rgba(255,209,102,.12); border: 1px solid #ffd166; border-radius: 12px; padding: 9px 10px; margin-bottom: 10px; }
   .pinbar .g { flex: 1; }
   .pinbar b { color: #ffd166; font-size: 12px; letter-spacing: .08em; }
+  .scroll { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin-bottom: 10px; }
+  .scroll.on { border-color: var(--good); }
+  .scroll .g { flex: 1; min-width: 180px; }
+  .scroll .g small { display: block; color: var(--muted); font-size: 12.5px; }
+  .scroll button { padding: 7px 16px; font-weight: 700; }
+  .scroll.on button { background: var(--good); border-color: var(--good); color: #08130d; }
+  .tick { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; padding: 3px 0; font-size: 13.5px; cursor: pointer; }
+  .tick input { width: 20px; height: 20px; margin: 0; accent-color: var(--good); }
   button.show { color: #ffd166; border-color: #6b5a26; }
 </style>
 </head>
@@ -55,8 +63,9 @@
       </select>
     </label>
   </div>
+  <div id="scroll"></div>
   <div id="pin"></div>
-  <p class="note">Slot 1 is your top priority. The highest live slot stays on the screens; the other live games only show while it's at halftime, an intermission or the end of a period, taking turns at the time below. With nothing live, the highest slot with a game coming up shows. Lights and sounds fire for every game in a slot. <b>Show now</b> puts a game up and holds it until you tap Back to automatic. <a href="/calendar.html" target="_blank">Find more games on the calendar</a></p>
+  <p class="note">Slot 1 is your top priority. Unless auto-scroll is on, the highest live slot stays on the screens; the other live games only show while it's at halftime, an intermission or the end of a period, taking turns at the time above. With nothing live, the highest slot with a game coming up shows. Lights and sounds fire for every game in a slot. <b>Show now</b> puts a game up and holds it until you tap Back to automatic. <a href="/calendar.html" target="_blank">Find more games on the calendar</a></p>
   <div id="list"></div>
 
 <script>
@@ -82,12 +91,29 @@
     return `<div class="teams">${teams}</div><div class="meta">${when(g)}<span>${esc(g.label)}</span>${g.following === false ? '<span class="pill off">Follow switch off</span>' : ''}</div>`;
   }
 
+  function scrollHTML() {
+    const s = data.scroll;
+    const playing = data.slots.filter((g) => g && g.state === 'in' && g.following !== false);
+    const n = playing.filter((g) => !s.skip.includes(g.key)).length;
+    const say = !s.on ? 'Steps through all your live slots, one after another.'
+      : data.pin ? 'Waiting: a game is held below. Tap Back to automatic to carry on.'
+      : n > 1 ? `Going through ${n} live games.` : n === 1 ? 'One ticked game is live, so it stays up.'
+      : playing.length ? 'None of the ticked games are live, so the slots run as usual.' : 'Starts when your games do.';
+    const times = [[15, '15 sec'], [20, '20 sec'], [30, '30 sec'], [45, '45 sec'], [60, '1 min'], [120, '2 min'], [300, '5 min']];
+    if (!times.some(([v]) => v === s.seconds)) times.push([s.seconds, `${s.seconds} sec`]);
+    return `<div class="scroll${s.on ? ' on' : ''}"><div class="g"><b>Auto-scroll live games</b><small>${say}${s.on ? ' Untick a game to leave it out.' : ''}</small></div>
+      <select id="secs" aria-label="Time on each game">${times.map(([v, l]) => `<option value="${v}"${v === s.seconds ? ' selected' : ''}>${l} each</option>`).join('')}</select>
+      <button data-scroll="${s.on ? 0 : 1}" aria-pressed="${s.on}">${s.on ? 'On' : 'Off'}</button></div>`;
+  }
+
   function render() {
+    if (document.activeElement?.id !== 'secs') $('scroll').innerHTML = scrollHTML();
     $('cycle').value = String(data.cycleMinutes);
     $('pin').innerHTML = data.pinned
       ? `<div class="pinbar"><div class="g"><b>ON THE SCREENS NOW (HELD)</b>${gameHTML(data.pinned)}</div><button data-unpin="1">Back to automatic</button></div>` : '';
+    const scrolling = data.scroll.on && !data.pin && data.slots.some((g) => g && g.state === 'in' && g.following !== false && !data.scroll.skip.includes(g.key));
     $('list').innerHTML = data.slots.map((g, i) => {
-      const now = g && data.showing === g.key && (!data.featured || data.pin);
+      const now = g && data.showing === g.key && (!data.featured || data.pin || scrolling);
       const acts = g
         ? `${g.state === 'none' ? '' : `<button class="show" data-show="${esc(g.key)}" title="Put this game on the screens now">Show now</button>`}<button data-up="${i}" ${i === 0 ? 'disabled' : ''} title="Higher priority">▲</button><button data-down="${i}" ${i === data.slots.length - 1 ? 'disabled' : ''} title="Lower priority">▼</button><button data-clear="${i}" title="Empty this slot">✕</button>`
         : `<button data-pick="${i}">${picking === i ? 'Cancel' : 'Add'}</button>`;
@@ -98,9 +124,9 @@
           : '<span class="none">Every game you follow or picked is already in a slot. Pick more on the calendar.</span>'}</div>`;
       }
       return `<div class="slot${now ? ' now' : ''}${!g && picking !== i ? ' empty-slot' : ''}"><span class="num">${i + 1}</span>
-        <div class="g">${g ? gameHTML(g) + (now ? '<div class="meta"><span class="pill now">ON THE SCREENS</span></div>' : '') : '<span class="empty">Empty</span>'}</div>
+        <div class="g">${g ? gameHTML(g) + (now ? '<div class="meta"><span class="pill now">ON THE SCREENS</span></div>' : '') + (data.scroll.on ? `<label class="tick"><input type="checkbox" data-tick="${esc(g.key)}"${data.scroll.skip.includes(g.key) ? '' : ' checked'}>In auto-scroll</label>` : '') : '<span class="empty">Empty</span>'}</div>
         <div class="acts">${acts}</div>${pick}</div>`;
-    }).join('') + (data.featured && !data.pin ? `<p class="note">The dashboard's Featured game is set, so the screens stay on it. Set it back to Auto for the slots to run the screens.</p>` : '');
+    }).join('') + (data.featured && !data.pin && !scrolling ? `<p class="note">The dashboard's Featured game is set, so the screens stay on it. Set it back to Auto for the slots to run the screens.</p>` : '');
   }
 
   async function load() {
@@ -124,7 +150,19 @@
     else if (d.pick) { picking = picking === +d.pick ? null : +d.pick; render(); }
     else if (d.put) { keys[picking] = d.put; save(keys); }
     else if (d.show) { fetch(`/api/slots?pin=${encodeURIComponent(d.show)}`, { method: 'POST' }).then(load); }
+    else if (d.scroll) { fetch(`/api/slots?scroll=${d.scroll}`, { method: 'POST' }).then(load); }
     else if (d.unpin) { fetch('/api/slots?pin=', { method: 'POST' }).then(load); }
+  });
+  document.addEventListener('change', async (e) => {
+    const t = e.target;
+    if (t.id === 'secs') { t.blur(); await fetch(`/api/slots?seconds=${t.value}`, { method: 'POST' }); load(); }
+    if (t.dataset.tick) {
+      const skip = new Set(data.scroll.skip);
+      if (t.checked) skip.delete(t.dataset.tick); else skip.add(t.dataset.tick);
+      data.scroll.skip = [...skip]; // so two quick taps don't undo each other
+      await fetch(`/api/slots?skip=${encodeURIComponent([...skip].join(','))}`, { method: 'POST' });
+      load();
+    }
   });
   $('cycle').addEventListener('change', async () => { await fetch(`/api/slots?cycle=${$('cycle').value}`, { method: 'POST' }); load(); });
 

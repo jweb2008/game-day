@@ -101,6 +101,17 @@ is on or starting within 90 minutes. Each run is logged to `update-log.json` and
 page. Turn it off with `systemctl disable --now game-day-update.timer`. Home Assistant changes are
 never automatic; they're listed in the build plan's checklist.
 
+## Auto-scroll through live games
+
+For a night with several games at once and no main one. On the slots page, turn on **Auto-scroll live
+games**: every screen steps through the live slots together, in slot order, with 30 seconds on each
+(10 seconds to 10 minutes, `scroll.seconds`). Untick a game to leave it out. Games join when they start
+and drop out at the final. A score in the game on screen keeps it there until its scorer card has been up.
+"Show now" still holds one game, and auto-scroll carries on after "Back to automatic". With none of the
+ticked games live, the slots run as usual. It wins over the dashboard's Featured game while it's scrolling.
+`POST /api/slots?scroll=1` (or `0`), `&seconds=30`, `&skip=KC,G401` (slot keys to leave out); saved as
+`scroll` in `config.local.json`.
+
 ## Between games
 
 With nothing live, a game that just ended keeps the screens (postgame stats, stars, and an "Up next

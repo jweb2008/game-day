@@ -16,6 +16,7 @@ const { pickScoring, pickTimeouts, pickStars, pickBox, pickStandings, pickLastFi
 const preview = require('./lib/preview');
 const espnPreview = require('./lib/preview-espn');
 const { LEAGUES, SPORTS, league: leagueInfo } = require('./lib/leagues');
+const { Scroller, cleanSeconds, DEFAULT_SECONDS } = require('./lib/scroll');
 const { cleanPick, describe: describePick, grade: gradePick } = require('./lib/bets');
 const { Kalshi } = require('./lib/kalshi');
 const { PolymarketUS } = require('./lib/polymarket');
@@ -903,6 +904,21 @@ function onBreak(g) {
   return /STATUS_HALFTIME|STATUS_END_PERIOD|INTERMISSION/i.test(g.statusName || '') || /halftime|intermission|^end\b|end of/i.test(g.detail || '');
 }
 
+// Auto-scroll (slots page): instead of staying on the highest live slot, the screens step through
+// every live slot, except the ones unticked there. config.scroll = { on, seconds, skip: [slot keys] }.
+const scroller = new Scroller();
+const scrollSettings = () => {
+  const c = config.scroll || {};
+  return { on: !!c.on, seconds: cleanSeconds(c.seconds) || DEFAULT_SECONDS, skip: Array.isArray(c.skip) ? c.skip : [] };
+};
+let scrollShown = null;
+// Scores and clocks already push the screens; this moves them on when a game's time is up between pushes.
+function scrollTick() {
+  if (!scrollSettings().on || !shown) return;
+  const key = (slotPick(followedGames(shown.games)) || {}).key || null;
+  if (key !== scrollShown) { scrollShown = key; broadcast('state', screenState()); }
+}
+
 const POST_HOLD_MS = 90 * 60 * 1000;
 const NEXT_GAP_MS = 15 * 60 * 1000;
 function slotPick(games) {
@@ -911,6 +927,12 @@ function slotPick(games) {
   const filled = slots().filter((k) => k && games[k]);
   if (!filled.length) return null;
   const live = filled.filter((k) => games[k].state === 'in');
+  const scroll = scrollSettings();
+  if (scroll.on) {
+    const turns = live.filter((k) => !scroll.skip.includes(k));
+    const key = scroller.pick(turns, scroll.seconds);
+    if (key) return { key, live: turns.length, turn: turns.indexOf(key), mode: 'scroll' };
+  }
   if (live.length) {
     // The main game (highest live slot) stays up. Only while it's on a break do the other live
     // games take turns, every few minutes; when play resumes the screens go straight back.
@@ -958,6 +980,7 @@ function saveSlots(list) {
 
 function screenState() {
   const games = shown ? followedGames(shown.games) : {};
+  const slot = slotPick(games);
   return {
     delaySeconds: config.delaySeconds,
     stream: currentStream(),
@@ -967,10 +990,10 @@ function screenState() {
     buffering: shown === null,
     at: shown ? shown.at : null,
     games,
-    featured: featured(),
+    featured: slot && slot.mode === 'scroll' ? null : featured(), // auto-scroll runs the screens, not the Featured game
     favorites: config.teams.map((t) => ({ league: t.league, abbr: t.abbr })), // projector: a game without one of these is a two-logo battle
     teamKeys: Object.fromEntries(config.teams.filter((t) => keyOf(t) !== t.abbr).map((t) => [keyOf(t), t.abbr])), // FLEET -> BOS
-    slot: slotPick(games),
+    slot,
     ticker: shown ? shown.ticker || [] : [],
     bets: betsForScreens(),
   };
@@ -1143,6 +1166,7 @@ function boardExpiry() {
 function tick() {
   try { boardExpiry(); boardFlashTick(); } catch (err) { console.error('board:', err.message); }
   try { tickInner(); } catch (err) { console.error('tick failed:', err.stack || err.message); }
+  try { scrollTick(); } catch (err) { console.error('scroll:', err.message); }
 }
 
 function tickInner() {
@@ -1181,6 +1205,8 @@ function tickInner() {
       event.cheer = !!who && cheer.includes(who);
       Object.assign(event, teamColors([game.home, game.away].find((t) => t && t.abbr === (event.cheer ? who : cheer[0])) || game.home));
       if (abbr.startsWith('G')) event.label = game.name;
+      // A score in the game on screen: auto-scroll waits until its scorer card has been up.
+      if (ev.type === 'score') scroller.hold(abbr, (Number(config.scorerCardSeconds) || 20) + 15);
       publish(event);
     }
   }
@@ -1666,6 +1692,7 @@ const server = http.createServer((req, res) => {
       showing: (slotPick(shown ? followedGames(shown.games) : {}) || {}).key || null, featured: featured(),
       pin: config.pin && (live.games || {})[config.pin] ? config.pin : null,
       pinned: config.pin ? describe(config.pin) : null,
+      scroll: scrollSettings(),
       breakMode: (slotPick(shown ? followedGames(shown.games) : {}) || {}).mode === 'break',
     });
   }
@@ -1676,6 +1703,21 @@ const server = http.createServer((req, res) => {
       if (!(m >= 1 && m <= 60)) return json(res, 400, { error: 'cycle must be 1 to 60 minutes' });
       config.slotCycleMinutes = m;
       saveLocal({ slotCycleMinutes: m });
+      broadcast('state', screenState());
+    }
+    if (['scroll', 'seconds', 'skip'].some((k) => url.searchParams.has(k))) {
+      const next = scrollSettings();
+      if (url.searchParams.has('seconds')) {
+        next.seconds = cleanSeconds(url.searchParams.get('seconds'));
+        if (!next.seconds) return json(res, 400, { error: 'seconds must be 10 to 600' });
+      }
+      if (url.searchParams.has('skip')) next.skip = [...new Set(String(url.searchParams.get('skip')).split(',').filter((k) => slots().includes(k)))];
+      if (url.searchParams.has('scroll')) {
+        next.on = !/^(0|off|false|)$/i.test(url.searchParams.get('scroll'));
+        if (next.on && config.pin) { config.pin = null; saveLocal({ pin: null }); } // a held game would keep it from moving
+      }
+      config.scroll = next;
+      saveLocal({ scroll: next });
       broadcast('state', screenState());
     }
     if (url.searchParams.has('pin')) {
