@@ -1783,7 +1783,7 @@
     const hockey = /hockey|nhl/.test(g.league), hoops = /basketball|nba|wnba|nba-development/.test(g.league), baseball = /baseball|mlb|softball/.test(g.league);
     // Each sport's own columns, read by ESPN's column label.
     const COLS = hockey ? [['G', 'G'], ['A', 'A'], ['PTS', 'P'], ['SOG', 'SOG'], ['+/-', '+/-']]
-      : hoops ? [['PTS', 'PTS'], ['REB', 'REB'], ['AST', 'AST'], ['FG', 'FG'], ['3PT', '3PT'], ...(g.league === 'nba' ? [] : [['+/-', '+/-']])] // no plus/minus for the NBA
+      : hoops ? [['PTS', 'PTS'], ['FG', 'FG'], ['3PT', '3PT'], ['REB', 'REB'], ['AST', 'AST'], ...(g.league === 'nba' ? [] : [['+/-', '+/-']])] // no plus/minus for the NBA
       : baseball ? [['AB', 'AB'], ['R', 'R'], ['H', 'H'], ['RBI', 'RBI'], ['HR', 'HR']]
       : [];
     const val = (p, l) => (p.s && p.s[l] != null ? p.s[l] : l === 'SOG' ? p.SOG : l === 'PTS' ? p.PTS : l === '+/-' ? p.PM : p[l]);
