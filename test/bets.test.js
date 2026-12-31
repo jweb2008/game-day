@@ -192,3 +192,45 @@ test('Polymarket US: signed reads, open positions, resolved results, price (mock
     delete process.env.POLYMARKET_BASE; delete process.env.POLYMARKET_GATEWAY;
   }
 });
+
+test('Polymarket US parlay: counts legs hit, prices open legs, never lists IDs', async () => {
+  const secret = crypto.randomBytes(32).toString('base64');
+  const amount = (v) => ({ value: String(v), currency: 'USD' });
+  let leg2 = 'open';
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    const send = (o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+    if (u.pathname === '/v1/portfolio/positions') return send({ positions: { 'crossd-87a5b2543707e028': { netPositionDecimal: '47.68', cost: amount(5), marketMetadata: { outcome: 'Yes' } } } });
+    if (u.pathname === '/v1/portfolio/activities') return send({ activities: [] });
+    if (u.pathname === '/v1/combos' && u.searchParams.get('symbol') === 'crossd-87a5b2543707e028') {
+      return send({ combos: [{ id: 'crossd-87a5b2543707e028', state: 'INSTRUMENT_STATE_OPEN', legs: [{ symbol: 'nba-bos', side: 'SIDE_BUY' }, { symbol: 'nhl-bos', side: 'SIDE_BUY' }, { symbol: 'nfl-ne', side: 'SIDE_SELL' }] }] });
+    }
+    const names = { 'nba-bos': ['Celtics vs Knicks', 'Celtics', 'Knicks'], 'nhl-bos': ['Bruins vs Leafs', 'Bruins', 'Leafs'], 'nfl-ne': ['Patriots vs Bills', 'Patriots', 'Bills'] };
+    const ms = u.pathname.match(/^\/v1\/market\/slug\/(.+)$/);
+    if (ms && names[ms[1]]) { const [q, a, b] = names[ms[1]]; return send({ market: { question: q, marketSides: [{ long: true, description: a }, { long: false, description: b }] } }); }
+    const mb = u.pathname.match(/^\/v1\/markets\/(.+)\/bbo$/);
+    if (mb && mb[1] === 'nba-bos') return send({ marketData: { state: 'MARKET_STATE_EXPIRED', settlementPx: amount(1) } });
+    if (mb && mb[1] === 'nhl-bos') return send({ marketData: leg2 === 'lost' ? { state: 'MARKET_STATE_EXPIRED', settlementPx: amount(0) } : { state: 'MARKET_STATE_OPEN', bestBid: amount(0.6), bestAsk: amount(0.6) } });
+    if (mb && mb[1] === 'nfl-ne') return send({ marketData: { state: 'MARKET_STATE_OPEN', bestBid: amount(0.3), bestAsk: amount(0.3) } });
+    res.writeHead(404); res.end('{}');
+  });
+  await new Promise((r) => srv.listen(0, r));
+  process.env.POLYMARKET_BASE = process.env.POLYMARKET_GATEWAY = `http://127.0.0.1:${srv.address().port}`;
+  delete require.cache[require.resolve('../lib/polymarket')];
+  const { PolymarketUS } = require('../lib/polymarket');
+  try {
+    const pm = new PolymarketUS('pm-1', secret);
+    const [p] = await pm.bets();
+    assert.strictEqual(p.text, '3-leg parlay · 47.68 for $5, pays $47.68');
+    assert.deepStrictEqual([p.legsHit, p.legsTotal, p.legsLost], [1, 3, 0]);
+    assert.deepStrictEqual(p.legs.map((l) => [l.name, l.status]), [['Celtics', 'won'], ['Bruins', 'open'], ['Bills', 'open']]);
+    assert.ok(Math.abs(await pm.price('crossd-87a5b2543707e028') - 0.6 * 0.7) < 1e-9, 'open legs multiplied; the Patriots leg is against them, so 70%');
+    leg2 = 'lost';
+    const [q] = await pm.bets();
+    assert.deepStrictEqual([q.legsHit, q.legsLost], [1, 1]);
+    assert.strictEqual(await pm.price('crossd-87a5b2543707e028'), 0);
+  } finally {
+    srv.close();
+    delete process.env.POLYMARKET_BASE; delete process.env.POLYMARKET_GATEWAY;
+  }
+});

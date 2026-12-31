@@ -1380,6 +1380,13 @@ function cleanBets(lines) {
       if (pick) return { ...pick, text: describePick(pick).slice(0, MAX_BET_CHARS), result };
       const out = { text: String(l.text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_BET_CHARS), result };
       if (EXCHANGES[l.source]) Object.assign(out, { source: l.source, book: EXCHANGES[l.source].name, ref: String(l.ref || '').slice(0, 80), stake: Number(l.stake) || 0, toWin: Number(l.toWin) || 0, side: l.side === 'no' ? 'no' : 'yes', contracts: Number(l.contracts) || 0 });
+      // A parlay's legs (Polymarket): name and won / lost / open, and the count that have hit.
+      if (fromExchange(l) && Array.isArray(l.legs) && l.legs.length) {
+        out.legs = l.legs.slice(0, 50).map((x) => ({ name: String(x.name || '').slice(0, 40), status: ['won', 'lost'].includes(x.status) ? x.status : 'open', chance: Number.isFinite(x.chance) ? Math.round(x.chance * 1000) / 1000 : null }));
+        out.legsTotal = out.legs.length;
+        out.legsHit = out.legs.filter((x) => x.status === 'won').length;
+        out.legsLost = out.legs.filter((x) => x.status === 'lost').length;
+      }
       return out;
     })
     .filter((l) => l.text)

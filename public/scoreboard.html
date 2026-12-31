@@ -1432,7 +1432,11 @@
     let prog = null, ch = null;
     if (b.source === 'kalshi' || b.source === 'polymarket') {
       ch = b.chance ?? null;
-      if (b.value != null && b.stake) prog = `worth $${b.value.toFixed(2).replace(/\.00$/, '')}`;
+      const parts = [];
+      // A parlay counts its legs instead of listing them: "2/4 legs hit", or "a leg lost".
+      if (b.legsTotal) parts.push(b.legsLost ? `leg lost · ${b.legsHit}/${b.legsTotal} hit` : `${b.legsHit}/${b.legsTotal} legs hit`);
+      if (b.value != null && b.stake && !b.legsLost) parts.push(`worth $${b.value.toFixed(2).replace(/\.00$/, '')}`);
+      prog = parts.join(' · ') || null;
     } else if (b.gameId && g && String(g.id) === String(b.gameId)) {
       prog = BetOdds.progress(b, g);
       ch = BetOdds.chance(b, g, g.league || b.league);
