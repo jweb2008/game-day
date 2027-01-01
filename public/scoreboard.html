@@ -33,6 +33,9 @@
     display: flex; flex-direction: column;
   }
   #app > * { flex-shrink: 0; }
+  .okhint { position: absolute; left: 50%; top: 2vmin; transform: translateX(-50%); z-index: 30; padding: 1.6vmin 4vmin; border-radius: 6vmin;
+    background: #fff; color: #111; font-size: 4.6vmin; font-weight: 800; white-space: nowrap; }
+  .okhint[hidden] { display: none; }
   body.turn-right #app { left: 100vw; transform-origin: top left; transform: rotate(90deg); }
   body.turn-left #app { top: 100vh; transform-origin: top left; transform: rotate(-90deg); }
 
@@ -783,6 +786,18 @@
   }
   applyTurn();
   window.addEventListener('resize', applyTurn);
+
+  // ?okfull=1: for a TV's own web browser (Silk on a Fire TV). Pressing OK on the remote goes full
+  // screen, which hides the address bar. Browsers only allow that after a press, so a hint asks for it.
+  if (params.get('okfull') === '1' && document.documentElement.requestFullscreen) {
+    const hint = Object.assign(document.createElement('div'), { className: 'okhint', textContent: 'Press OK for full screen' });
+    app.appendChild(hint);
+    const show = () => { hint.hidden = !!document.fullscreenElement; };
+    document.addEventListener('fullscreenchange', show);
+    document.addEventListener('click', () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); });
+    show();
+  }
+
   let state = null;
   let lastScores = {};
   let online = false;

@@ -1518,7 +1518,8 @@ function json(res, code, body) {
 
 function serveStatic(req, res, urlPath) {
   const publicDir = path.join(ROOT, 'public');
-  const rel = urlPath === '/' ? '/index.html' : urlPath;
+  // No extension needed (/garage-left): easier to type with a TV remote.
+  const rel = urlPath === '/' ? '/index.html' : path.extname(urlPath) ? urlPath : urlPath + '.html';
   const file = path.normalize(path.join(publicDir, rel));
   if (!file.startsWith(publicDir)) return json(res, 403, { error: 'forbidden' });
   fs.readFile(file, (err, data) => {
