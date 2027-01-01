@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Garage Right</title>
+<script>
+  // Short address for the Garage Right TV: the same home team screen as the lounge's right TV.
+  // Hung the other way up? Add ?turn=left. Any other scoreboard option can be added the same way.
+  const q = new URLSearchParams(location.search);
+  if (!q.has('side')) q.set('side', 'home');
+  if (!q.has('okfull')) q.set('okfull', '1'); // the remote's OK button hides the browser's address bar
+  if (!q.has('sound')) q.set('sound', '0'); // one screen in the room plays the goal songs; ?sound=1 turns this one on
+  location.replace('scoreboard.html?' + q.toString());
+</script>
