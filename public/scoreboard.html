@@ -2397,8 +2397,18 @@
     es.addEventListener('game', (e) => { const ev = JSON.parse(e.data); setTimeout(() => onGameEvent(ev), 150); });
     es.addEventListener('alert', (e) => scoreAlert(JSON.parse(e.data)));
     es.addEventListener('doorbell', (e) => showDoorbell(JSON.parse(e.data)));
+    es.addEventListener('fireworks', (e) => { if (fireworks) fireworks.show(JSON.parse(e.data).seconds); });
     es.onopen = () => { online = true; };
     es.onerror = () => { online = false; render(); };
+  }
+
+  // Projector only: New Year's fireworks at midnight, and the rehearsal button on the status page.
+  let fireworks = null;
+  if (logoView && !fieldView && params.get('fireworks') !== '0') {
+    const s = document.createElement('script');
+    s.src = '/fireworks.js';
+    s.onload = () => { fireworks = window.Fireworks; fireworks.start(); };
+    document.head.appendChild(s);
   }
 
   connect();
