@@ -58,6 +58,8 @@
       </div>
       <div class="controls" id="tbuttons"></div>
       <div class="note">Shows on every screen right away (no delay), and fires the lights through Home Assistant the same as a real score. Anthem stays up until you press Clear.</div>
+      <div class="controls" style="margin-top:12px"><button id="fwtest">Rehearse midnight fireworks</button></div>
+      <div class="note" id="fwnote">Ceiling projector only, 40 seconds. The real ones run for 2 minutes at midnight on New Year's Eve, if the projector is on.</div>
     </div>
     <div class="card">
       <h2>Sounds and videos</h2>
@@ -255,6 +257,10 @@
     $('tbuttons').onclick = (e) => {
       const k = e.target.dataset.k;
       if (k) fetch(`/api/takeover?type=${k}&team=${encodeURIComponent($('tteam').value)}`, { method: 'POST' });
+    };
+    $('fwtest').onclick = async () => {
+      const r = await fetch('/api/fireworks/test', { method: 'POST' }).catch(() => null);
+      $('fwnote').textContent = r && r.ok ? 'Sent. If nothing shows, turn the projector off and on so it loads the new page, then try again.' : "Couldn't reach Game Day. Try again.";
     };
     $('mmoment').innerHTML = Object.entries(MOMENT_NAMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
   }

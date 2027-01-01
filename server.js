@@ -4,6 +4,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { nextShow } = require('./lib/newyear');
 const { fetchRoster, matchesOf, normalizeField, fetchTeams, fetchScoreboard, fetchTeamSchedule, normalizeEvent, pickFollowed, pickFromSchedule } = require('./lib/espn');
 const { DelayBuffer, diffGame } = require('./lib/delay');
 const { Momentum } = require('./lib/momentum');
@@ -1543,6 +1544,13 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/state') return json(res, 200, screenState());
+
+  // Midnight fireworks on the projector (public/fireworks.js). The rehearsal plays 40 seconds of them now.
+  if (url.pathname === '/api/fireworks' && req.method === 'GET') return json(res, 200, nextShow(Date.now(), config.timeZone));
+  if (url.pathname === '/api/fireworks/test' && req.method === 'POST') {
+    broadcast('fireworks', { seconds: 40 });
+    return json(res, 200, { ok: true });
+  }
 
   // For troubleshooting: the raw ESPN summary behind a game, e.g. /api/debug/summary?game=401772938
   if (url.pathname === '/api/debug/summary') {
